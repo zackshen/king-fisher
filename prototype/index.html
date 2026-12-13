@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>King-Fisher · PDF 指定位置数据提取与管理平台（交互原型）</title>
+  <style>
+    :root {
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #10b981;
+      --success-soft: #ecfdf5;
+      --warning: #f59e0b;
+      --warning-soft: #fffbeb;
+      --danger: #ef4444;
+      --danger-soft: #fef2f2;
+      --purple: #7c3aed;
+      --purple-soft: #f5f3ff;
+      --sidebar-bg: #0f172a;
+      --sidebar-text: #cbd5e1;
+      --sidebar-active: #1e293b;
+      --radius: 10px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 20px 40px rgba(15, 23, 42, 0.18);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 232px;
+      background: var(--sidebar-bg);
+      color: var(--sidebar-text);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .brand {
+      padding: 20px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #3b82f6, #6366f1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 700;
+      font-size: 16px;
+      box-shadow: 0 4px 12px rgba(59,130,246,0.35);
+    }
+
+    .brand-title { font-size: 15px; font-weight: 700; color: #fff; letter-spacing: 0.2px; }
+    .brand-sub { font-size: 11px; color: #94a3b8; }
+
+    .nav {
+      padding: 14px 10px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-section-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #64748b;
+      padding: 10px 12px 4px;
+      font-weight: 600;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      color: #cbd5e1;
+      transition: all 0.15s ease;
+      font-weight: 500;
+    }
+
+    .nav-item:hover { background: rgba(255,255,255,0.06); color: #fff; }
+    .nav-item.active {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+    }
+
+    .nav-badge {
+      margin-left: auto;
+      background: rgba(255,255,255,0.14);
+      color: #fff;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+
+    .nav-item.active .nav-badge { background: rgba(255,255,255,0.25); }
+
+    .sidebar-footer {
+      padding: 14px 16px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    .proto-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(59, 130, 246, 0.16);
+      color: #93c5fd;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    /* Main Layout */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .topbar {
+      height: 60px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .page-title { font-size: 17px; font-weight: 700; color: var(--text); }
+    .page-desc { font-size: 13px; color: var(--text-muted); }
+
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px 24px;
+    }
+
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Buttons & Inputs */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+    .btn-secondary:hover { background: var(--surface-2); }
+    .btn-ghost { background: transparent; color: var(--text-muted); }
+    .btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+    .btn-danger-soft { background: var(--danger-soft); color: var(--danger); }
+    .btn-danger-soft:hover { background: #fee2e2; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    select, input[type="text"], input[type="number"], input[type="date"] {
+      padding: 7px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text);
+      background: var(--surface);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    select:focus, input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .card-header {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .card-title { font-size: 15px; font-weight: 700; }
+    .card-body { padding: 18px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .kpi-top { display: flex; align-items: center; justify-content: space-between; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+    .kpi-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+    .kpi-value { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; color: var(--text); }
+    .kpi-trend { font-size: 12px; display: flex; align-items: center; gap: 6px; }
+    .trend-up { color: var(--success); font-weight: 600; }
+    .trend-warn { color: var(--warning); font-weight: 600; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-success { background: var(--success-soft); color: #047857; }
+    .badge-warning { background: var(--warning-soft); color: #b45309; }
+    .badge-primary { background: var(--primary-soft); color: var(--primary); }
+    .badge-purple { background: var(--purple-soft); color: var(--purple); }
+    .badge-danger { background: var(--danger-soft); color: #b91c1c; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface-2);
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+      font-size: 13px;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: #f8fafc; }
+
+    .pdf-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pdf-chip:hover { background: #fee2e2; transform: translateY(-1px); }
+
+    /* Split Workbench (Upload & Template Designer) */
+    .workbench {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .pdf-stage-wrap {
+      background: #334155;
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .pdf-toolbar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #e2e8f0;
+      font-size: 12px;
+    }
+
+    .pdf-paper {
+      position: relative;
+      width: 100%;
+      max-width: 560px;
+      aspect-ratio: 1 / 1.32;
+      background: #ffffff;
+      border-radius: 4px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.35);
+      padding: 6.5% 7%;
+      color: #1e293b;
+      user-select: none;
+      overflow: hidden;
+    }
+
+    .pdf-paper.drawable { cursor: crosshair; }
+
+    .mock-doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .mock-doc-title { font-size: 18px; font-weight: 800; letter-spacing: 1px; color: #0f172a; }
+    .mock-doc-sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+    .mock-doc-meta { text-align: right; font-size: 11px; line-height: 1.7; }
+
+    .mock-doc-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+      font-size: 11px;
+    }
+    .mock-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 8px 10px;
+      background: #f8fafc;
+    }
+    .mock-box-label { font-size: 10px; color: #64748b; font-weight: 600; margin-bottom: 4px; }
+    .mock-box-val { font-size: 12px; font-weight: 700; color: #0f172a; }
+
+    .mock-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      margin-bottom: 16px;
+    }
+    .mock-table th, .mock-table td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      font-size: 11px;
+    }
+    .mock-table th { background: #f1f5f9; }
+
+    .mock-total-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 2px solid #0f172a;
+      padding-top: 10px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .mock-amount { font-size: 17px; font-weight: 800; color: #0f172a; }
+
+    .mock-stamp {
+      position: absolute;
+      right: 9%;
+      bottom: 8%;
+      width: 76px;
+      height: 76px;
+      border: 2.5px solid rgba(220, 38, 38, 0.55);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: rgba(220, 38, 38, 0.65);
+      font-size: 10px;
+      font-weight: 700;
+      transform: rotate(-14deg);
+      pointer-events: none;
+    }
+
+    /* Bounding boxes on PDF */
+    .bbox {
+      position: absolute;
+      border: 2px solid #2563eb;
+      background: rgba(37, 99, 235, 0.12);
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      z-index: 5;
+    }
+
+    .bbox:hover, .bbox.active {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.18);
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+      z-index: 10;
+    }
+
+    .bbox-tag {
+      position: absolute;
+      top: -20px;
+      left: -2px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 3px 3px 3px 0;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .bbox:hover .bbox-tag, .bbox.active .bbox-tag {
+      background: #ef4444;
+    }
+
+    .bbox-drawing {
+      position: absolute;
+      border: 2px dashed #10b981;
+      background: rgba(16, 185, 129, 0.15);
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* Field editor list */
+    .field-list { display: flex; flex-direction: column; gap: 10px; }
+    .field-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 12px;
+      background: var(--surface);
+      transition: all 0.15s;
+      cursor: pointer;
+    }
+    .field-item:hover { border-color: #93c5fd; }
+    .field-item.active {
+      border-color: #ef4444;
+      background: #fff5f5;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.12);
+    }
+    .field-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .field-label { font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 6px; }
+    .coord-pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text-muted); background: var(--surface-2); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 20px;
+      text-align: center;
+      background: var(--surface-2);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    /* Filter bar */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    /* Drawer for PDF Traceability */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+      z-index: 100;
+      display: none;
+      justify-content: flex-end;
+    }
+    .drawer-backdrop.open { display: flex; }
+
+    .drawer {
+      width: min(1040px, 94vw);
+      height: 100vh;
+      background: var(--surface);
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      animation: slideIn 0.2s ease-out;
+    }
+
+    @keyframes slideIn {
+      from { transform: translateX(40px); opacity: 0.7; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+
+    .drawer-header {
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 22px;
+      background: var(--bg);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #0f172a;
+      color: #fff;
+      padding: 11px 18px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: var(--shadow-lg);
+      z-index: 200;
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Bar / Donut legend */
+    .legend-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+    .legend-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+    .legend-left { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 3px; }
+
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .charts-grid, .workbench { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">KF</div>
+      <div>
+        <div class="brand-title">King-Fisher</div>
+        <div class="brand-sub">PDF 定点提取与数据平台</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-section-label">核心工作流</div>
+      <div class="nav-item active" data-view="dashboard">
+        <span>📊</span>
+        <span>Dashboard 看板</span>
+      </div>
+      <div class="nav-item" data-view="upload">
+        <span>📤</span>
+        <span>上传与提取</span>
+      </div>
+      <div class="nav-item" data-view="templates">
+        <span>📐</span>
+        <span>模板区域标注</span>
+        <span class="nav-badge" id="nav-template-count">3</span>
+      </div>
+
+      <div class="nav-section-label">资产与管理</div>
+      <div class="nav-item" data-view="records">
+        <span>🗂️</span>
+        <span>数据管理</span>
+        <span class="nav-badge" id="nav-record-count">6</span>
+      </div>
+      <div class="nav-item" data-view="files">
+        <span>📄</span>
+        <span>PDF 文件库</span>
+        <span class="nav-badge" id="nav-file-count">6</span>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="proto-pill">● 交互原型 v0.1</div>
+      <div>支持：拖拽框选区域、PDF 双向高亮联动、数据溯源与动态看板</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div>
+          <div class="page-title" id="topbar-title">Dashboard 数据看板</div>
+          <div class="page-desc" id="topbar-desc">实时汇总已提取的结构化数据与 PDF 处理进度</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-secondary btn-sm" onclick="switchView('templates')">📐 新建提取模板</button>
+        <button class="btn btn-primary btn-sm" onclick="switchView('upload')">+ 上传 PDF 提取</button>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <!-- VIEW 1: DASHBOARD -->
+      <section id="view-dashboard" class="view active">
+        <div class="filter-bar">
+          <select id="dash-range" onchange="renderDashboard()">
+            <option value="30d">近 30 天</option>
+            <option value="7d">近 7 天</option>
+            <option value="all">全部时间</option>
+          </select>
+          <select id="dash-template" onchange="renderDashboard()">
+            <option value="all">全部提取模板</option>
+            <option value="tpl-invoice">增值税发票模板</option>
+            <option value="tpl-lab">质检报告模板</option>
+            <option value="tpl-waybill">物流结算单模板</option>
+          </select>
+          <span style="margin-left:auto; font-size:12px; color:var(--text-muted);">数据实时同步自「数据管理」</span>
+        </div>
+
+        <div class="kpi-grid" id="dash-kpis"></div>
+
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">提取数据量与金额趋势</div>
+              <span class="badge badge-primary">按周统计</span>
+            </div>
+            <div class="card-body">
+              <div id="chart-trend"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">按模板类型分布</div>
+              <span class="badge badge-purple">占比分析</span>
+            </div>
+            <div class="card-body">
+              <div id="chart-donut" style="display:flex; flex-direction:column; align-items:center;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">待校对 / 近期提取记录（点击可直接溯源 PDF）</div>
+            <button class="btn btn-ghost btn-sm" onclick="switchView('records')">查看全部数据 →</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>单据编号</th>
+                  <th>提取模板</th>
+                  <th>关联主体</th>
+                  <th>核心数值</th>
+                  <th>置信度</th>
+                  <th>状态</th>
+                  <th>关联 PDF 原件</th>
+                </tr>
+              </thead>
+              <tbody id="dash-recent-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: UPLOAD & EXTRACT -->
+      <section id="view-upload" class="view">
+        <div class="dropzone">
+          <div style="text-align:left;">
+            <div style="font-weight:700; font-size:15px; margin-bottom:3px;">📤 上传 PDF 并按指定坐标区域自动提取</div>
+            <div style="font-size:12px; color:var(--text-muted);">选择提取模板后，点击右侧模拟上传新 PDF，即可在下方「左图右表」工作台核对并保存关联数据。</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <select id="upload-template-select" onchange="loadUploadSample()">
+              <option value="tpl-invoice">增值税发票模板 (5 字段)</option>
+              <option value="tpl-lab">质检报告模板 (4 字段)</option>
+              <option value="tpl-waybill">物流结算单模板 (4 字段)</option>
+            </select>
+            <button class="btn btn-primary" onclick="simulateNewPdfUpload()">📄 模拟上传新 PDF</button>
+          </div>
+        </div>
+
+        <div class="workbench">
+          <!-- Left: PDF Viewer -->
+          <div class="pdf-stage-wrap">
+            <div class="pdf-toolbar">
+              <span id="upload-pdf-name" style="font-weight:600;">INV-2026-0891_星辰科技.pdf · 第 1 / 1 页</span>
+              <span>💡 点击或悬停蓝框，右侧字段同步高亮</span>
+            </div>
+            <div class="pdf-paper" id="upload-pdf-canvas"></div>
+          </div>
+
+          <!-- Right: Extracted Fields Form -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">提取结果校对</div>
+                <div style="font-size:12px; color:var(--text-muted);">点击任意字段可在左侧 PDF 定位原始位置</div>
+              </div>
+              <span class="badge badge-warning" id="upload-status-badge">待确认</span>
+            </div>
+            <div class="card-body">
+              <div class="field-list" id="upload-fields-list"></div>
+              <div style="display:flex; gap:10px; margin-top:18px; justify-content:flex-end;">
+                <button class="btn btn-secondary" onclick="simulateNewPdfUpload()">换一份样本</button>
+                <button class="btn btn-primary" onclick="saveExtractedRecord()">✓ 保存数据并关联 PDF</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: TEMPLATE & REGION DESIGNER -->
+      <section id="view-templates" class="view">
+        <div class="filter-bar">
+          <select id="tpl-editor-select" onchange="renderTemplateDesigner()">
+            <option value="tpl-invoice">增值税发票模板</option>
+            <option value="tpl-lab">质检报告模板</option>
+            <option value="tpl-waybill">物流结算单模板</option>
+          </select>
+          <span class="badge badge-primary">✨ 交互演示：在左侧 PDF 任意空白/文字处按住鼠标拖拽即可新增提取区域框</span>
+          <button class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="resetCurrentTemplate()">重置默认框选</button>
+        </div>
+
+        <div class="workbench">
+          <div class="pdf-stage-wrap">
+            <div class="pdf-toolbar">
+              <span>样本 PDF 区域标注画布（归一化坐标 0% - 100%）</span>
+              <span id="tpl-coord-readout">就绪：拖拽画框</span>
+            </div>
+            <div class="pdf-paper drawable" id="tpl-pdf-canvas"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">已定义提取字段</div>
+                <div style="font-size:12px; color:var(--text-muted);">每个字段绑定固定页面坐标，后续上传同类 PDF 自动提取</div>
+              </div>
+              <span class="badge badge-success" id="tpl-field-count">5 个区域</span>
+            </div>
+            <div class="card-body">
+              <div class="field-list" id="tpl-fields-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: DATA MANAGEMENT -->
+      <section id="view-records" class="view">
+        <div class="filter-bar">
+          <input type="text" id="rec-search" placeholder="搜索编号、主体名称、文件名..." style="width:240px;" oninput="renderRecords()" />
+          <select id="rec-filter-tpl" onchange="renderRecords()">
+            <option value="all">全部模板</option>
+            <option value="tpl-invoice">增值税发票模板</option>
+            <option value="tpl-lab">质检报告模板</option>
+            <option value="tpl-waybill">物流结算单模板</option>
+          </select>
+          <select id="rec-filter-status" onchange="renderRecords()">
+            <option value="all">全部状态</option>
+            <option value="confirmed">已确认</option>
+            <option value="pending">待校对</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="exportCSV()">⬇ 导出 CSV</button>
+          <button class="btn btn-primary btn-sm" onclick="switchView('upload')">+ 新增提取</button>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>单据编号</th>
+                  <th>提取模板</th>
+                  <th>主体 / 名称</th>
+                  <th>日期</th>
+                  <th>核心数值</th>
+                  <th>状态</th>
+                  <th>关联 PDF</th>
+                  <th style="text-align:right;">操作</th>
+                </tr>
+              </thead>
+              <tbody id="records-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: PDF LIBRARY -->
+      <section id="view-files" class="view">
+        <div class="filter-bar">
+          <input type="text" id="file-search" placeholder="搜索 PDF 文件名..." style="width:240px;" oninput="renderFiles()" />
+          <span style="font-size:12px; color:var(--text-muted);">所有上传的原始 PDF 均自动与提取的数据记录建立双向关联</span>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>PDF 文件名</th>
+                  <th>应用模板</th>
+                  <th>大小 / 页数</th>
+                  <th>上传时间</th>
+                  <th>关联数据记录</th>
+                  <th>解析状态</th>
+                  <th style="text-align:right;">操作</th>
+                </tr>
+              </thead>
+              <tbody id="files-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Slide-over Drawer: Linked PDF + Record Editor -->
+  <div class="drawer-backdrop" id="trace-drawer" onclick="if(event.target===this) closeDrawer()">
+    <div class="drawer">
+      <div class="drawer-header">
+        <div>
+          <div style="font-size:16px; font-weight:700;" id="drawer-title">数据与原件关联核对</div>
+          <div style="font-size:12px; color:var(--text-muted);" id="drawer-sub"></div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-primary btn-sm" onclick="saveDrawerEdits()">✓ 保存修改并标记已确认</button>
+          <button class="btn btn-secondary btn-sm" onclick="closeDrawer()">关闭</button>
+        </div>
+      </div>
+      <div class="drawer-body">
+        <div class="workbench">
+          <div class="pdf-stage-wrap">
+            <div class="pdf-toolbar">
+              <span id="drawer-pdf-label">原始 PDF 预览</span>
+              <span>点击高亮框定位右侧字段</span>
+            </div>
+            <div class="pdf-paper" id="drawer-pdf-canvas"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">关联提取数据</div>
+              <span id="drawer-status-badge"></span>
+            </div>
+            <div class="card-body">
+              <div class="field-list" id="drawer-fields-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---------- Mock Templates ----------
+    const DEFAULT_TEMPLATES = {
+      'tpl-invoice': {
+        id: 'tpl-invoice',
+        name: '增值税发票模板',
+        color: '#2563eb',
+        fields: [
+          { key: 'docNo', label: '发票号码', type: '文本', x: 60, y: 5, w: 33, h: 6 },
+          { key: 'date', label: '开票日期', type: '日期', x: 60, y: 12, w: 33, h: 5 },
+          { key: 'entity', label: '购买方名称', type: '文本', x: 7, y: 24, w: 41, h: 10 },
+          { key: 'seller', label: '销售方名称', type: '文本', x: 52, y: 24, w: 41, h: 10 },
+          { key: 'amount', label: '价税合计 (元)', type: '金额', x: 62, y: 66, w: 31, h: 8 }
+        ]
+      },
+      'tpl-lab': {
+        id: 'tpl-lab',
+        name: '质检报告模板',
+        color: '#10b981',
+        fields: [
+          { key: 'docNo', label: '报告编号', type: '文本', x: 60, y: 5, w: 33, h: 6 },
+          { key: 'date', label: '检测日期', type: '日期', x: 60, y: 12, w: 33, h: 5 },
+          { key: 'entity', label: '送检样品批次', type: '文本', x: 7, y: 24, w: 41, h: 10 },
+          { key: 'amount', label: '综合合格率 (%)', type: '数值', x: 62, y: 66, w: 31, h: 8 }
+        ]
+      },
+      'tpl-waybill': {
+        id: 'tpl-waybill',
+        name: '物流结算单模板',
+        color: '#7c3aed',
+        fields: [
+          { key: 'docNo', label: '运单编号', type: '文本', x: 60, y: 5, w: 33, h: 6 },
+          { key: 'date', label: '签收日期', type: '日期', x: 60, y: 12, w: 33, h: 5 },
+          { key: 'entity', label: '承运商名称', type: '文本', x: 7, y: 24, w: 41, h: 10 },
+          { key: 'amount', label: '结算运费 (元)', type: '金额', x: 62, y: 66, w: 31, h: 8 }
+        ]
+      }
+    };
+
+    let templates = JSON.parse(JSON.stringify(DEFAULT_TEMPLATES));
+
+    // ---------- Mock Records & Linked PDFs ----------
+    let records = [
+      {
+        id: 'rec-101',
+        templateId: 'tpl-invoice',
+        status: 'confirmed',
+        confidence: 99,
+        pdf: { id: 'pdf-101', name: 'INV-2026-0881_星辰科技.pdf', size: '412 KB', pages: 1, uploadedAt: '2026-12-12 14:22' },
+        values: { docNo: 'NO.26120881', date: '2026-12-10', entity: '上海星辰智能科技有限公司', seller: '杭州云帆供应链有限公司', amount: 48600 }
+      },
+      {
+        id: 'rec-102',
+        templateId: 'tpl-invoice',
+        status: 'pending',
+        confidence: 86,
+        pdf: { id: 'pdf-102', name: 'INV-2026-0885_远景机电.pdf', size: '528 KB', pages: 1, uploadedAt: '2026-12-12 16:05' },
+        values: { docNo: 'NO.26120885', date: '2026-12-11', entity: '苏州远景精密机电有限公司', seller: '杭州云帆供应链有限公司', amount: 129500 }
+      },
+      {
+        id: 'rec-103',
+        templateId: 'tpl-lab',
+        status: 'confirmed',
+        confidence: 98,
+        pdf: { id: 'pdf-103', name: 'LAB-2026-441_电池批次A9.pdf', size: '1.2 MB', pages: 2, uploadedAt: '2026-12-11 10:15' },
+        values: { docNo: 'QC-2026-0441', date: '2026-12-09', entity: '动力电芯批次 #A9-2026', amount: 99.4 }
+      },
+      {
+        id: 'rec-104',
+        templateId: 'tpl-waybill',
+        status: 'confirmed',
+        confidence: 97,
+        pdf: { id: 'pdf-104', name: 'WB-2026-773_华东专线.pdf', size: '310 KB', pages: 1, uploadedAt: '2026-12-10 18:40' },
+        values: { docNo: 'WB-2026-7731', date: '2026-12-08', entity: '顺捷华东冷链物流有限公司', amount: 18400 }
+      },
+      {
+        id: 'rec-105',
+        templateId: 'tpl-invoice',
+        status: 'pending',
+        confidence: 82,
+        pdf: { id: 'pdf-105', name: 'INV-2026-0890_青禾生物.pdf', size: '485 KB', pages: 1, uploadedAt: '2026-12-13 09:30' },
+        values: { docNo: 'NO.26120890', date: '2026-12-12', entity: '南京青禾生物医药有限公司', seller: '杭州云帆供应链有限公司', amount: 76200 }
+      },
+      {
+        id: 'rec-106',
+        templateId: 'tpl-waybill',
+        status: 'confirmed',
+        confidence: 95,
+        pdf: { id: 'pdf-106', name: 'WB-2026-789_华南干线.pdf', size: '295 KB', pages: 1, uploadedAt: '2026-12-13 11:12' },
+        values: { docNo: 'WB-2026-7892', date: '2026-12-12', entity: '粤通国际货运代理有限公司', amount: 24300 }
+      }
+    ];
+
+    // Upload workbench transient state
+    let uploadDraft = null;
+    let activeUploadField = null;
+    let activeDrawerRecordId = null;
+    let activeDrawerField = null;
+
+    // ---------- Navigation ----------
+    const VIEW_META = {
+      dashboard: { title: 'Dashboard 数据看板', desc: '实时汇总已提取的结构化数据、趋势分析与待校对队列' },
+      upload: { title: 'PDF 上传与提取工作台', desc: '按模板指定坐标自动提取字段，左图右表联动校对并关联保存' },
+      templates: { title: '模板区域标注器', desc: '在样本 PDF 上可视化框选提取坐标区域，支持复用至批量文件' },
+      records: { title: '结构化数据管理', desc: '统一检索、编辑、导出已提取数据，一键打开关联原始 PDF 溯源' },
+      files: { title: 'PDF 原始文件库', desc: '归档管理全部上传的 PDF 文件，支持双向定位至对应提取记录' }
+    };
+
+    function switchView(viewId) {
+      document.querySelectorAll('.nav-item').forEach(el => {
+        el.classList.toggle('active', el.dataset.view === viewId);
+      });
+      document.querySelectorAll('.view').forEach(el => {
+        el.classList.toggle('active', el.id === `view-${viewId}`);
+      });
+      document.getElementById('topbar-title').textContent = VIEW_META[viewId].title;
+      document.getElementById('topbar-desc').textContent = VIEW_META[viewId].desc;
+
+      if (viewId === 'dashboard') renderDashboard();
+      if (viewId === 'upload') { if (!uploadDraft) loadUploadSample(); else renderUploadWorkbench(); }
+      if (viewId === 'templates') renderTemplateDesigner();
+      if (viewId === 'records') renderRecords();
+      if (viewId === 'files') renderFiles();
+    }
+
+    document.querySelectorAll('.nav-item').forEach(el => {
+      el.addEventListener('click', () => switchView(el.dataset.view));
+    });
+
+    function updateNavBadges() {
+      document.getElementById('nav-template-count').textContent = Object.keys(templates).length;
+      document.getElementById('nav-record-count').textContent = records.length;
+      document.getElementById('nav-file-count').textContent = records.length;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    // ---------- Mock PDF Renderer ----------
+    function renderMockPdfHTML(templateId, values) {
+      const isLab = templateId === 'tpl-lab';
+      const isWaybill = templateId === 'tpl-waybill';
+      const title = isLab ? '产品质量检验报告' : (isWaybill ? '物流运输费用结算单' : '电子增值税专用发票');
+      const sub = isLab ? 'QUALITY INSPECTION REPORT' : (isWaybill ? 'LOGISTICS SETTLEMENT STATEMENT' : 'ELECTRONIC VAT INVOICE');
+      const unitLabel = isLab ? '综合合格率' : (isWaybill ? '结算总运费' : '价税合计 (大写/小写)');
+      const amountDisplay = isLab ? `${values.amount ?? 99.2}%` : `¥ ${Number(values.amount || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
+
+      return `
+        <div class="mock-doc-header">
+          <div>
+            <div class="mock-doc-title">${title}</div>
+            <div class="mock-doc-sub">${sub}</div>
+          </div>
+          <div class="mock-doc-meta">
+            <div><strong>编号：</strong>${values.docNo || 'NO.2026-0001'}</div>
+            <div><strong>日期：</strong>${values.date || '2026-12-13'}</div>
+          </div>
+        </div>
+        <div class="mock-doc-grid">
+          <div class="mock-box">
+            <div class="mock-box-label">${isLab ? '送检样品批次' : (isWaybill ? '承运商名称' : '购买方名称')}</div>
+            <div class="mock-box-val">${values.entity || '示例企业有限公司'}</div>
+          </div>
+          <div class="mock-box">
+            <div class="mock-box-label">${isLab ? '检测实验室' : (isWaybill ? '结算中心' : '销售方名称')}</div>
+            <div class="mock-box-val">${values.seller || (isLab ? '华东 CNAS 认证中心' : '杭州云帆供应链有限公司')}</div>
+          </div>
+        </div>
+        <table class="mock-table">
+          <thead>
+            <tr>
+              <th>项目名称</th>
+              <th>规格 / 批次</th>
+              <th>数量</th>
+              <th>小计 / 结果</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>${isLab ? '外观与尺寸精度检测' : (isWaybill ? '干线冷链整车运输' : '工业级精密传感器模组')}</td>
+              <td>${isLab ? 'GB/T-2026' : '标准规格'}</td>
+              <td>${isLab ? '200 件' : '12 套'}</td>
+              <td>${isLab ? '合格' : '已核验'}</td>
+            </tr>
+            <tr>
+              <td>${isLab ? '高低温循环可靠性测试' : (isWaybill ? '装卸及保价服务费' : '配套数据采集网关')}</td>
+              <td>${isLab ? 'IEC-60068' : 'V3.2'}</td>
+              <td>${isLab ? '50 件' : '4 套'}</td>
+              <td>${isLab ? '合格' : '已核验'}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="mock-total-bar">
+          <div><strong>${unitLabel}</strong></div>
+          <div class="mock-amount">${amountDisplay}</div>
+        </div>
+        <div style="margin-top:26px; font-size:10px; color:#94a3b8; line-height:1.8;">
+          <div>备注：本单据由 King-Fisher 定点坐标引擎自动解析并建立原件索引。</div>
+          <div>校验码：8F2A-91C4-00E7-55B1 · 页码 1/1</div>
+        </div>
+        <div class="mock-stamp">电子业务<br/>专用章</div>
+      `;
+    }
+
+    function formatValue(tplId, key, val) {
+      if (key === 'amount') {
+        if (tplId === 'tpl-lab') return `${val}%`;
+        return `¥${Number(val || 0).toLocaleString('zh-CN')}`;
+      }
+      return val ?? '-';
+    }
+
+    // ---------- VIEW 1: DASHBOARD ----------
+    function renderDashboard() {
+      const tplFilter = document.getElementById('dash-template').value;
+      const filtered = records.filter(r => tplFilter === 'all' || r.templateId === tplFilter);
+
+      const totalPdfs = filtered.length;
+      const pendingCount = filtered.filter(r => r.status === 'pending').length;
+      const avgConf = totalPdfs ? Math.round(filtered.reduce((s, r) => s + r.confidence, 0) / totalPdfs) : 0;
+      const totalAmount = filtered
+        .filter(r => r.templateId !== 'tpl-lab')
+        .reduce((s, r) => s + Number(r.values.amount || 0), 0);
+
+      document.getElementById('dash-kpis').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-top"><span>已处理 PDF 文件</span><div class="kpi-icon" style="background:var(--primary-soft);color:var(--primary);">📄</div></div>
+          <div class="kpi-value">${totalPdfs}</div>
+          <div class="kpi-trend"><span class="trend-up">↑ 100%</span><span style="color:var(--text-muted);">已建立数据关联</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span>累计提取金额</span><div class="kpi-icon" style="background:var(--success-soft);color:var(--success);">💰</div></div>
+          <div class="kpi-value">¥${(totalAmount / 10000).toFixed(2)}万</div>
+          <div class="kpi-trend"><span class="trend-up">↑ 18.4%</span><span style="color:var(--text-muted);">较上周期</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span>待人工校对</span><div class="kpi-icon" style="background:var(--warning-soft);color:var(--warning);">⏳</div></div>
+          <div class="kpi-value">${pendingCount}</div>
+          <div class="kpi-trend"><span class="${pendingCount ? 'trend-warn' : 'trend-up'}">${pendingCount ? '需复核低置信字段' : '全部已确认'}</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span>平均提取准确率</span><div class="kpi-icon" style="background:var(--purple-soft);color:var(--purple);">🎯</div></div>
+          <div class="kpi-value">${avgConf}%</div>
+          <div class="kpi-trend"><span class="trend-up">定点坐标匹配</span></div>
+        </div>
+      `;
+
+      // SVG Bar + Line Chart
+      const weeks = [
+        { label: '11/18', count: 14, amt: 18 },
+        { label: '11/25', count: 19, amt: 24 },
+        { label: '12/02', count: 23, amt: 31 },
+        { label: '12/09', count: 28 + records.length - 6, amt: Math.round(totalAmount / 10000) + 12 }
+      ];
+      const maxAmt = Math.max(...weeks.map(w => w.amt), 30);
+      const bars = weeks.map((w, i) => {
+        const x = 48 + i * 115;
+        const h = Math.max(18, (w.amt / maxAmt) * 125);
+        const y = 155 - h;
+        return `
+          <rect x="${x}" y="${y}" width="46" height="${h}" rx="6" fill="url(#barGrad)" />
+          <text x="${x + 23}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">¥${w.amt}万</text>
+          <text x="${x + 23}" y="176" text-anchor="middle" font-size="11" fill="#64748b">${w.label} (${w.count}份)</text>
+        `;
+      }).join('');
+
+      document.getElementById('chart-trend').innerHTML = `
+        <svg viewBox="0 0 520 190" style="width:100%; height:195px;">
+          <defs>
+            <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3b82f6"/>
+              <stop offset="100%" stop-color="#93c5fd"/>
+            </linearGradient>
+          </defs>
+          <line x1="20" y1="155" x2="500" y2="155" stroke="#e2e8f0" stroke-width="1"/>
+          <line x1="20" y1="105" x2="500" y2="105" stroke="#f1f5f9" stroke-dasharray="4"/>
+          <line x1="20" y1="55" x2="500" y2="55" stroke="#f1f5f9" stroke-dasharray="4"/>
+          ${bars}
+        </svg>
+      `;
+
+      // Donut Chart
+      const counts = Object.values(templates).map(t => ({
+        name: t.name,
+        color: t.color,
+        count: records.filter(r => r.templateId === t.id).length
+      }));
+      const sum = counts.reduce((s, c) => s + c.count, 0) || 1;
+      let offset = 0;
+      const circumference = 2 * Math.PI * 44;
+      const circles = counts.map(c => {
+        const seg = (c.count / sum) * circumference;
+        const el = `<circle cx="60" cy="60" r="44" fill="none" stroke="${c.color}" stroke-width="16"
+          stroke-dasharray="${seg} ${circumference - seg}" stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)"/>`;
+        offset += seg;
+        return el;
+      }).join('');
+
+      document.getElementById('chart-donut').innerHTML = `
+        <svg viewBox="0 0 120 120" style="width:130px; height:130px;">
+          <circle cx="60" cy="60" r="44" fill="none" stroke="#f1f5f9" stroke-width="16"/>
+          ${circles}
+          <text x="60" y="58" text-anchor="middle" font-size="18" font-weight="800" fill="#0f172a">${sum}</text>
+          <text x="60" y="73" text-anchor="middle" font-size="10" fill="#64748b">总记录</text>
+        </svg>
+        <div class="legend-list" style="width:100%;">
+          ${counts.map(c => `
+            <div class="legend-row">
+              <div class="legend-left"><span class="dot" style="background:${c.color}"></span><span>${c.name}</span></div>
+              <strong>${c.count} 份 (${Math.round(c.count / sum * 100)}%)</strong>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      // Recent table
+      const sorted = [...filtered].sort((a, b) => (a.status === 'pending' ? -1 : 1));
+      document.getElementById('dash-recent-tbody').innerHTML = sorted.slice(0, 5).map(r => `
+        <tr>
+          <td><strong>${r.values.docNo}</strong></td>
+          <td><span class="badge badge-primary">${templates[r.templateId].name}</span></td>
+          <td>${r.values.entity}</td>
+          <td><strong>${formatValue(r.templateId, 'amount', r.values.amount)}</strong></td>
+          <td><span style="color:${r.confidence < 90 ? 'var(--warning)' : 'var(--success)'}; font-weight:700;">${r.confidence}%</span></td>
+          <td>${r.status === 'confirmed' ? '<span class="badge badge-success">已确认</span>' : '<span class="badge badge-warning">待校对</span>'}</td>
+          <td><span class="pdf-chip" onclick="openDrawer('${r.id}')">📄 ${r.pdf.name}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    // ---------- VIEW 2: UPLOAD & EXTRACT ----------
+    let mockCounter = 892;
+    function loadUploadSample() {
+      const tplId = document.getElementById('upload-template-select').value;
+      const sampleMap = {
+        'tpl-invoice': {
+          pdfName: `INV-2026-0${mockCounter}_蓝鲸数据.pdf`,
+          values: { docNo: `NO.26120${mockCounter}`, date: '2026-12-13', entity: '北京蓝鲸数据科技有限公司', seller: '杭州云帆供应链有限公司', amount: 64800 }
+        },
+        'tpl-lab': {
+          pdfName: `LAB-2026-${mockCounter}_芯片模组批次.pdf`,
+          values: { docNo: `QC-2026-0${mockCounter}`, date: '2026-12-13', entity: '主控芯片模组 #C3-2026', amount: 99.6 }
+        },
+        'tpl-waybill': {
+          pdfName: `WB-2026-${mockCounter}_京津冀专线.pdf`,
+          values: { docNo: `WB-2026-${mockCounter}`, date: '2026-12-13', entity: '京通速运物流有限公司', amount: 15200 }
+        }
+      };
+      const s = sampleMap[tplId];
+      uploadDraft = {
+        templateId: tplId,
+        pdfName: s.pdfName,
+        values: { ...s.values }
+      };
+      activeUploadField = templates[tplId].fields[0]?.key || null;
+      renderUploadWorkbench();
+    }
+
+    function simulateNewPdfUpload() {
+      mockCounter++;
+      loadUploadSample();
+      showToast(`已解析新上传的 PDF：${uploadDraft.pdfName}`);
+    }
+
+    function renderUploadWorkbench() {
+      const tpl = templates[uploadDraft.templateId];
+      document.getElementById('upload-pdf-name').textContent = `${uploadDraft.pdfName} · 第 1 / 1 页`;
+
+      const canvas = document.getElementById('upload-pdf-canvas');
+      canvas.innerHTML = renderMockPdfHTML(uploadDraft.templateId, uploadDraft.values);
+
+      tpl.fields.forEach(f => {
+        const box = document.createElement('div');
+        box.className = 'bbox' + (activeUploadField === f.key ? ' active' : '');
+        box.style.left = f.x + '%';
+        box.style.top = f.y + '%';
+        box.style.width = f.w + '%';
+        box.style.height = f.h + '%';
+        box.innerHTML = `<div class="bbox-tag">${f.label}</div>`;
+        box.onclick = () => { activeUploadField = f.key; renderUploadWorkbench(); };
+        canvas.appendChild(box);
+      });
+
+      const list = document.getElementById('upload-fields-list');
+      list.innerHTML = tpl.fields.map((f, idx) => {
+        const val = uploadDraft.values[f.key] ?? '';
+        const conf = idx === 2 ? 87 : 98;
+        return `
+          <div class="field-item ${activeUploadField === f.key ? 'active' : ''}" onclick="activeUploadField='${f.key}'; renderUploadWorkbench();">
+            <div class="field-item-head">
+              <span class="field-label">${f.label} <span class="badge ${conf < 90 ? 'badge-warning' : 'badge-success'}">${conf}%</span></span>
+              <span class="coord-pill">x:${f.x}% y:${f.y}%</span>
+            </div>
+            <input type="text" style="width:100%;" value="${val}"
+              onclick="event.stopPropagation()"
+              onfocus="activeUploadField='${f.key}'; highlightUploadBox('${f.key}')"
+              oninput="uploadDraft.values['${f.key}']=this.value" />
+          </div>
+        `;
+      }).join('');
+    }
+
+    function highlightUploadBox(key) {
+      document.querySelectorAll('#upload-pdf-canvas .bbox').forEach((el, i) => {
+        const f = templates[uploadDraft.templateId].fields[i];
+        el.classList.toggle('active', f && f.key === key);
+      });
+      document.querySelectorAll('#upload-fields-list .field-item').forEach((el, i) => {
+        const f = templates[uploadDraft.templateId].fields[i];
+        el.classList.toggle('active', f && f.key === key);
+      });
+    }
+
+    function saveExtractedRecord() {
+      const id = 'rec-' + Date.now();
+      records.unshift({
+        id,
+        templateId: uploadDraft.templateId,
+        status: 'confirmed',
+        confidence: 96,
+        pdf: {
+          id: 'pdf-' + Date.now(),
+          name: uploadDraft.pdfName,
+          size: '460 KB',
+          pages: 1,
+          uploadedAt: '2026-12-13 17:25'
+        },
+        values: { ...uploadDraft.values }
+      });
+      updateNavBadges();
+      showToast('✓ 已保存数据并关联原始 PDF，Dashboard 与数据管理已实时更新！');
+      switchView('records');
+    }
+
+    // ---------- VIEW 3: TEMPLATE & REGION DESIGNER ----------
+    let drawingState = null;
+
+    function renderTemplateDesigner() {
+      const tplId = document.getElementById('tpl-editor-select').value;
+      const tpl = templates[tplId];
+      const sampleValues = records.find(r => r.templateId === tplId)?.values || { docNo: 'NO.SAMPLE', date: '2026-12-13', entity: '样本企业', amount: 50000 };
+
+      const canvas = document.getElementById('tpl-pdf-canvas');
+      canvas.innerHTML = renderMockPdfHTML(tplId, sampleValues);
+
+      tpl.fields.forEach((f, idx) => {
+        const box = document.createElement('div');
+        box.className = 'bbox';
+        box.style.left = f.x + '%';
+        box.style.top = f.y + '%';
+        box.style.width = f.w + '%';
+        box.style.height = f.h + '%';
+        box.innerHTML = `<div class="bbox-tag">${f.label}</div>`;
+        canvas.appendChild(box);
+      });
+
+      document.getElementById('tpl-field-count').textContent = `${tpl.fields.length} 个区域`;
+      document.getElementById('tpl-fields-list').innerHTML = tpl.fields.map((f, idx) => `
+        <div class="field-item">
+          <div class="field-item-head">
+            <span class="field-label">${f.label} <span class="badge badge-primary">${f.type}</span></span>
+            <button class="btn btn-danger-soft btn-sm" onclick="deleteTemplateField('${tplId}', ${idx})">删除</button>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; font-size:12px; color:var(--text-muted);">
+            <span class="coord-pill">P1 · x:${f.x}% y:${f.y}% w:${f.w}% h:${f.h}%</span>
+            <span>试提取: <strong style="color:var(--text);">${sampleValues[f.key] ?? '自定义区域文本'}</strong></span>
+          </div>
+        </div>
+      `).join('');
+
+      bindDrawEvents(canvas, tplId);
+    }
+
+    function bindDrawEvents(canvas, tplId) {
+      canvas.onmousedown = (e) => {
+        if (e.target.classList.contains('bbox')) return;
+        const rect = canvas.getBoundingClientRect();
+        const startX = ((e.clientX - rect.left) / rect.width) * 100;
+        const startY = ((e.clientY - rect.top) / rect.height) * 100;
+        const ghost = document.createElement('div');
+        ghost.className = 'bbox-drawing';
+        ghost.style.left = startX + '%';
+        ghost.style.top = startY + '%';
+        canvas.appendChild(ghost);
+        drawingState = { startX, startY, ghost, rect, tplId };
+      };
+
+      window.onmousemove = (e) => {
+        if (!drawingState) return;
+        const { startX, startY, ghost, rect } = drawingState;
+        const curX = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const curY = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        const x = Math.min(startX, curX);
+        const y = Math.min(startY, curY);
+        const w = Math.abs(curX - startX);
+        const h = Math.abs(curY - startY);
+        ghost.style.left = x + '%';
+        ghost.style.top = y + '%';
+        ghost.style.width = w + '%';
+        ghost.style.height = h + '%';
+        document.getElementById('tpl-coord-readout').textContent = `x:${Math.round(x)}% y:${Math.round(y)}% w:${Math.round(w)}% h:${Math.round(h)}%`;
+      };
+
+      window.onmouseup = () => {
+        if (!drawingState) return;
+        const { ghost, tplId } = drawingState;
+        const x = Math.round(parseFloat(ghost.style.left));
+        const y = Math.round(parseFloat(ghost.style.top));
+        const w = Math.round(parseFloat(ghost.style.width) || 0);
+        const h = Math.round(parseFloat(ghost.style.height) || 0);
+        ghost.remove();
+        drawingState = null;
+        document.getElementById('tpl-coord-readout').textContent = '就绪：拖拽画框';
+
+        if (w >= 4 && h >= 3) {
+          const n = templates[tplId].fields.length + 1;
+          templates[tplId].fields.push({
+            key: 'custom_' + Date.now(),
+            label: `自定义字段 ${n}`,
+            type: '文本',
+            x, y, w, h
+          });
+          renderTemplateDesigner();
+          showToast(`已新增提取区域：自定义字段 ${n} (x:${x}%, y:${y}%)`);
+        }
+      };
+    }
+
+    function deleteTemplateField(tplId, idx) {
+      templates[tplId].fields.splice(idx, 1);
+      renderTemplateDesigner();
+      showToast('已删除该提取区域');
+    }
+
+    function resetCurrentTemplate() {
+      const tplId = document.getElementById('tpl-editor-select').value;
+      templates[tplId] = JSON.parse(JSON.stringify(DEFAULT_TEMPLATES[tplId]));
+      renderTemplateDesigner();
+      showToast('已恢复该模板默认提取区域');
+    }
+
+    // ---------- VIEW 4: DATA MANAGEMENT ----------
+    function renderRecords() {
+      const q = document.getElementById('rec-search').value.trim().toLowerCase();
+      const tpl = document.getElementById('rec-filter-tpl').value;
+      const st = document.getElementById('rec-filter-status').value;
+
+      const list = records.filter(r => {
+        if (tpl !== 'all' && r.templateId !== tpl) return false;
+        if (st !== 'all' && r.status !== st) return false;
+        if (q) {
+          const hay = `${r.values.docNo} ${r.values.entity} ${r.pdf.name}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('records-tbody').innerHTML = list.length ? list.map(r => `
+        <tr>
+          <td><strong>${r.values.docNo}</strong></td>
+          <td><span class="badge badge-primary">${templates[r.templateId].name}</span></td>
+          <td>${r.values.entity}</td>
+          <td>${r.values.date}</td>
+          <td><strong>${formatValue(r.templateId, 'amount', r.values.amount)}</strong></td>
+          <td>${r.status === 'confirmed' ? '<span class="badge badge-success">已确认</span>' : '<span class="badge badge-warning">待校对</span>'}</td>
+          <td><span class="pdf-chip" onclick="openDrawer('${r.id}')">📄 ${r.pdf.name}</span></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm" onclick="openDrawer('${r.id}')">溯源 / 编辑</button>
+            <button class="btn btn-danger-soft btn-sm" onclick="deleteRecord('${r.id}')">删除</button>
+          </td>
+        </tr>
+      `).join('') : `<tr><td colspan="8" style="text-align:center; padding:28px; color:var(--text-muted);">没有匹配的数据记录</td></tr>`;
+    }
+
+    function deleteRecord(id) {
+      records = records.filter(r => r.id !== id);
+      updateNavBadges();
+      renderRecords();
+      showToast('已删除该条数据记录');
+    }
+
+    function exportCSV() {
+      const header = ['单据编号', '模板', '主体名称', '日期', '核心数值', '状态', '关联PDF'];
+      const rows = records.map(r => [
+        r.values.docNo, templates[r.templateId].name, r.values.entity,
+        r.values.date, r.values.amount, r.status === 'confirmed' ? '已确认' : '待校对', r.pdf.name
+      ]);
+      const csv = '\uFEFF' + [header, ...rows].map(row => row.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'king-fisher-extracted-data.csv';
+      a.click();
+      showToast('已导出 CSV 文件');
+    }
+
+    // ---------- VIEW 5: PDF LIBRARY ----------
+    function renderFiles() {
+      const q = document.getElementById('file-search').value.trim().toLowerCase();
+      const list = records.filter(r => !q || r.pdf.name.toLowerCase().includes(q));
+
+      document.getElementById('files-tbody').innerHTML = list.map(r => `
+        <tr>
+          <td><span class="pdf-chip" onclick="openDrawer('${r.id}')">📄 ${r.pdf.name}</span></td>
+          <td>${templates[r.templateId].name}</td>
+          <td>${r.pdf.size} · ${r.pdf.pages} 页</td>
+          <td>${r.pdf.uploadedAt}</td>
+          <td><strong>${r.values.docNo}</strong> (${formatValue(r.templateId, 'amount', r.values.amount)})</td>
+          <td>${r.status === 'confirmed' ? '<span class="badge badge-success">解析完成</span>' : '<span class="badge badge-warning">待人工复核</span>'}</td>
+          <td style="text-align:right;">
+            <button class="btn btn-secondary btn-sm" onclick="openDrawer('${r.id}')">查看原件与数据</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ---------- DRAWER: PDF TRACEABILITY & EDIT ----------
+    function openDrawer(recordId) {
+      const rec = records.find(r => r.id === recordId);
+      if (!rec) return;
+      activeDrawerRecordId = recordId;
+      activeDrawerField = templates[rec.templateId].fields[0]?.key || null;
+
+      document.getElementById('drawer-title').textContent = `原件溯源：${rec.values.docNo}`;
+      document.getElementById('drawer-sub').textContent = `关联文件：${rec.pdf.name} · 模板：${templates[rec.templateId].name}`;
+      document.getElementById('drawer-pdf-label').textContent = `${rec.pdf.name} (${rec.pdf.size})`;
+      document.getElementById('drawer-status-badge').innerHTML = rec.status === 'confirmed'
+        ? '<span class="badge badge-success">已确认</span>'
+        : '<span class="badge badge-warning">待校对</span>';
+
+      renderDrawerContent();
+      document.getElementById('trace-drawer').classList.add('open');
+    }
+
+    function renderDrawerContent() {
+      const rec = records.find(r => r.id === activeDrawerRecordId);
+      if (!rec) return;
+      const tpl = templates[rec.templateId];
+
+      const canvas = document.getElementById('drawer-pdf-canvas');
+      canvas.innerHTML = renderMockPdfHTML(rec.templateId, rec.values);
+      tpl.fields.forEach(f => {
+        const box = document.createElement('div');
+        box.className = 'bbox' + (activeDrawerField === f.key ? ' active' : '');
+        box.style.left = f.x + '%';
+        box.style.top = f.y + '%';
+        box.style.width = f.w + '%';
+        box.style.height = f.h + '%';
+        box.innerHTML = `<div class="bbox-tag">${f.label}</div>`;
+        box.onclick = () => { activeDrawerField = f.key; renderDrawerContent(); };
+        canvas.appendChild(box);
+      });
+
+      document.getElementById('drawer-fields-list').innerHTML = tpl.fields.map(f => `
+        <div class="field-item ${activeDrawerField === f.key ? 'active' : ''}" onclick="activeDrawerField='${f.key}'; renderDrawerContent();">
+          <div class="field-item-head">
+            <span class="field-label">${f.label}</span>
+            <span class="coord-pill">x:${f.x}% y:${f.y}%</span>
+          </div>
+          <input type="text" data-drawer-key="${f.key}" style="width:100%;" value="${rec.values[f.key] ?? ''}"
+            onclick="event.stopPropagation()"
+            onfocus="activeDrawerField='${f.key}'; highlightDrawerBox('${f.key}')" />
+        </div>
+      `).join('');
+    }
+
+    function highlightDrawerBox(key) {
+      const rec = records.find(r => r.id === activeDrawerRecordId);
+      if (!rec) return;
+      const fields = templates[rec.templateId].fields;
+      document.querySelectorAll('#drawer-pdf-canvas .bbox').forEach((el, i) => {
+        el.classList.toggle('active', fields[i] && fields[i].key === key);
+      });
+      document.querySelectorAll('#drawer-fields-list .field-item').forEach((el, i) => {
+        el.classList.toggle('active', fields[i] && fields[i].key === key);
+      });
+    }
+
+    function saveDrawerEdits() {
+      const rec = records.find(r => r.id === activeDrawerRecordId);
+      if (!rec) return;
+      document.querySelectorAll('[data-drawer-key]').forEach(input => {
+        const k = input.dataset.drawerKey;
+        rec.values[k] = k === 'amount' ? Number(input.value) || input.value : input.value;
+      });
+      rec.status = 'confirmed';
+      closeDrawer();
+      renderDashboard();
+      renderRecords();
+      renderFiles();
+      showToast(`✓ 已更新 ${rec.values.docNo} 并标记为「已确认」`);
+    }
+
+    function closeDrawer() {
+      document.getElementById('trace-drawer').classList.remove('open');
+    }
+
+    // Init
+    updateNavBadges();
+    renderDashboard();
+  </script>
+</body>
+</html>

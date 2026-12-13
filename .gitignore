@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Rust backend
+backend/target/
+backend/data/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Logs & env
+*.log
+.env
+.env.local
