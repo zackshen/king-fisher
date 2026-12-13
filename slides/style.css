@@ -1,0 +1,5 @@
+/* Fix Slidev v51 bug: closed #slidev-goto-dialog only offsets top by -5rem,
+   leaving its autocomplete list hanging down on the right side of every slide */
+#slidev-goto-dialog.-top-20 {
+  display: none !important;
+}
