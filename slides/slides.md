@@ -42,6 +42,15 @@ mdc: true
       <div class="text-xs text-slate-500 mt-1">维度 × 指标自动生成图表</div>
     </div>
   </div>
+
+  <a
+    href="https://github.com/zackshen/king-fisher"
+    target="_blank"
+    class="mt-8 inline-flex items-center gap-2 text-xs text-slate-500 hover:text-blue-600 transition-colors !border-none"
+  >
+    <span class="font-semibold text-slate-600">GitHub:</span>
+    <span class="font-mono underline underline-offset-4">https://github.com/zackshen/king-fisher</span>
+  </a>
 </div>
 
 ---
@@ -418,6 +427,16 @@ layout: default
 </div>
 
 <div class="mt-10 p-5 rounded-xl bg-slate-900 text-white text-center">
-  <div class="text-lg font-bold mb-1">已具备立即可用条件 · 欢迎现场演示与反馈</div>
-  <div class="text-xs text-slate-300">King-Fisher 实验数据报告管理平台 · React + Chakra UI + Rust</div>
+  <div class="text-lg font-bold mb-1.5">已具备立即可用条件 · 欢迎现场演示与反馈</div>
+  <div class="text-xs text-slate-300 flex items-center justify-center gap-3 flex-wrap">
+    <span>King-Fisher 实验数据报告管理平台</span>
+    <span class="text-slate-600">|</span>
+    <a
+      href="https://github.com/zackshen/king-fisher"
+      target="_blank"
+      class="font-mono text-blue-300 hover:text-blue-200 underline underline-offset-4 !border-none"
+    >
+      https://github.com/zackshen/king-fisher
+    </a>
+  </div>
 </div>
