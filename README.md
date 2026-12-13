@@ -10,7 +10,23 @@
 4. **结构化数据管理**：多条件筛选搜索、导出 CSV、原件溯源抽屉查看与在线编辑。
 5. **PDF 文件库**：本地持久化存储上传的原始 PDF，支持与数据记录双向跳转及预览。
 
-## 本地启动
+## 打包为单个可执行二进制文件
+
+支持通过 `rust-embed` 将前端生产构建产物直接嵌入 Rust Release 二进制，生成零外部依赖的单文件可执行程序：
+
+```bash
+./scripts/build-single-binary.sh
+```
+
+打包完成后直接运行（默认监听 `http://127.0.0.1:8080`，支持通过 `HOST`、`PORT`、`KF_DATA_DIR` 环境变量自定义）：
+
+```bash
+./dist/king-fisher
+# 或指定端口与数据目录：
+PORT=9000 KF_DATA_DIR=./my-data ./dist/king-fisher
+```
+
+## 本地开发启动
 
 ### 1. 启动 Rust 后端（默认 `http://127.0.0.1:8080`）
 ```bash

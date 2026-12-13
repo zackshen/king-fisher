@@ -69,6 +69,12 @@ npm run dev          # 启动开发服务器，监听 http://localhost:5173
 npm run build        # TypeScript 校验 (tsc -b) + 生产构建
 ```
 
+### 单文件二进制打包
+```bash
+./scripts/build-single-binary.sh   # 构建前端并嵌入 Rust release 二进制，输出至 dist/king-fisher
+./dist/king-fisher                 # 直接运行（支持 HOST / PORT / KF_DATA_DIR 环境变量）
+```
+
 ## 4. 后端 REST API 约定
 
 所有接口以 `/api` 为前缀（前端开发态通过 Vite proxy 转发至 `127.0.0.1:8080`）：

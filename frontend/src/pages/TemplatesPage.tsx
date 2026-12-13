@@ -24,7 +24,7 @@ import {
 } from '@chakra-ui/react';
 import { Plus, Save, Trash2, Upload } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { api } from '../api/client';
+import { api, DuplicateFileError } from '../api/client';
 import { ChakraSelect } from '../components/ChakraSelect';
 import { PdfViewerCanvas } from '../components/PdfViewerCanvas';
 import type { DataType, Template, TemplateField } from '../types';
@@ -127,7 +127,16 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
       setSampleFileId(uploaded.id);
       toast({ title: `已更新样本 PDF：${file.name}`, status: 'success' });
     } catch (err: any) {
-      toast({ title: '样本上传失败', description: err?.message, status: 'error' });
+      if (err instanceof DuplicateFileError && err.existing) {
+        setSampleFileId(err.existing.id);
+        toast({
+          title: '复用已存在的相同 PDF 作为样本',
+          description: `已直接关联文件库中的「${err.existing.filename}」`,
+          status: 'info',
+        });
+      } else {
+        toast({ title: '样本上传失败', description: err?.message, status: 'error' });
+      }
     }
   };
 

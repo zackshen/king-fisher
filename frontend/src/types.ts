@@ -27,6 +27,7 @@ export interface PdfFile {
   filename: string;
   file_size: number;
   page_count: number;
+  content_hash?: string | null;
   template_id: string | null;
   template_name: string | null;
   status: string;
@@ -85,4 +86,31 @@ export interface DashboardStats {
   by_template: TemplateBreakdown[];
   daily_trend: DailyTrendPoint[];
   recent_records: ExtractedRecord[];
+}
+
+export interface MonitorConfig {
+  enabled: boolean;
+  watch_dir: string;
+  template_id: string | null;
+  poll_interval_secs: number;
+  last_scan_at: string | null;
+  dir_exists: boolean;
+}
+
+export interface MonitorLog {
+  id: string;
+  filename: string;
+  status: 'pending_extract' | 'completed' | 'duplicate' | 'error';
+  message: string;
+  pdf_file_id: string | null;
+  record_id: string | null;
+  template_id: string | null;
+  created_at: string;
+}
+
+export interface ScanSummary {
+  scanned_files: number;
+  ingested_new: number;
+  skipped_duplicates: number;
+  error: string | null;
 }

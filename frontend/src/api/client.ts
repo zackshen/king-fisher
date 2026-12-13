@@ -1,18 +1,38 @@
 import type {
   DashboardStats,
   ExtractedRecord,
+  MonitorConfig,
+  MonitorLog,
   PdfFile,
   RecordFieldValue,
+  ScanSummary,
   Template,
   TemplateField,
 } from '../types';
 
 const BASE = '/api';
 
+export class DuplicateFileError extends Error {
+  existing?: PdfFile;
+  constructor(message: string, existing?: PdfFile) {
+    super(message);
+    this.name = 'DuplicateFileError';
+    this.existing = existing;
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${url}`, init);
   if (!res.ok) {
     const text = await res.text();
+    if (res.status === 409) {
+      try {
+        const json = JSON.parse(text);
+        throw new DuplicateFileError(json.message || '该 PDF 文件已上传过', json.existing);
+      } catch (e) {
+        if (e instanceof DuplicateFileError) throw e;
+      }
+    }
     throw new Error(text || `HTTP ${res.status}`);
   }
   if (res.status === 204) return undefined as T;
@@ -105,4 +125,38 @@ export const api = {
     }),
   deleteRecord: (id: string) =>
     request<void>(`/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Directory Monitor
+  getMonitorConfig: () => request<MonitorConfig>('/monitor/config'),
+  updateMonitorConfig: (body: {
+    enabled: boolean;
+    watch_dir: string;
+    template_id: string | null;
+    poll_interval_secs: number;
+  }) =>
+    request<MonitorConfig>('/monitor/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  listMonitorLogs: () => request<MonitorLog[]>('/monitor/logs'),
+  clearMonitorLogs: () => request<void>('/monitor/logs', { method: 'DELETE' }),
+  triggerMonitorScan: () =>
+    request<ScanSummary>('/monitor/scan', { method: 'POST' }),
+  pickMonitorDirectory: () =>
+    request<{ cancelled: boolean; path: string | null }>('/monitor/pick-directory', {
+      method: 'POST',
+    }),
+  listPendingMonitorPdfs: () => request<PdfFile[]>('/monitor/pending'),
+  completeMonitorTask: (body: {
+    pdf_file_id: string;
+    template_id: string;
+    page_count: number;
+    values: RecordFieldValue[];
+  }) =>
+    request<ExtractedRecord>('/monitor/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
 };

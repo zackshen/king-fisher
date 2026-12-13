@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Badge,
   Box,
@@ -10,10 +10,12 @@ import {
   VStack,
   useColorMode,
   useColorModeValue,
+  useToast,
 } from '@chakra-ui/react';
 import {
   Database,
   FileText,
+  FolderSearch,
   LayoutDashboard,
   Monitor,
   Moon,
@@ -27,17 +29,19 @@ import { KingfisherLogo } from './components/KingfisherLogo';
 import { TraceDrawer } from './components/TraceDrawer';
 import { DashboardPage } from './pages/DashboardPage';
 import { FilesPage } from './pages/FilesPage';
+import { MonitorPage } from './pages/MonitorPage';
 import { RecordsPage } from './pages/RecordsPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { UploadExtractPage } from './pages/UploadExtractPage';
-import type { ExtractedRecord, Template } from './types';
+import type { ExtractedRecord, MonitorConfig, Template } from './types';
+import { extractFieldsFromPdf, loadPdfDocument } from './utils/pdf';
 
-type ViewId = 'dashboard' | 'upload' | 'templates' | 'records' | 'files';
+type ViewId = 'dashboard' | 'upload' | 'templates' | 'monitor' | 'records' | 'files';
 type ThemePreference = 'system' | 'light' | 'dark';
 
 const HEADER_HEIGHT = '64px';
 const THEME_PREF_KEY = 'kf-theme-preference';
-const VALID_VIEWS: ViewId[] = ['dashboard', 'upload', 'templates', 'records', 'files'];
+const VALID_VIEWS: ViewId[] = ['dashboard', 'upload', 'templates', 'monitor', 'records', 'files'];
 
 function getViewFromLocation(): ViewId {
   const seg = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] as ViewId;
@@ -58,6 +62,10 @@ const VIEW_META: Record<ViewId, { title: string; desc: string }> = {
     title: '模板区域标注',
     desc: '在样本 PDF 上可视化框选提取坐标区域，支持复用至同类文档',
   },
+  monitor: {
+    title: '目录自动监控',
+    desc: '监控本地目录新增 PDF，按默认模板自动去重提取并录入系统',
+  },
   records: {
     title: '结构化数据管理',
     desc: '检索、编辑、导出已提取数据，一键打开关联原始 PDF 溯源',
@@ -69,12 +77,18 @@ const VIEW_META: Record<ViewId, { title: string; desc: string }> = {
 };
 
 export default function App() {
+  const toast = useToast();
   const [activeView, setActiveViewState] = useState<ViewId>(getViewFromLocation);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [recordCount, setRecordCount] = useState(0);
   const [fileCount, setFileCount] = useState(0);
+  const [monitorEnabled, setMonitorEnabled] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedRecord, setSelectedRecord] = useState<ExtractedRecord | null>(null);
+
+  const templatesRef = useRef<Template[]>([]);
+  templatesRef.current = templates;
+  const processingPdfIdsRef = useRef<Set<string>>(new Set());
 
   const setActiveView = useCallback((view: ViewId) => {
     setActiveViewState(view);
@@ -135,22 +149,90 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    Promise.all([api.listTemplates(), api.listRecords(), api.listFiles()])
-      .then(([tpls, recs, files]) => {
+    Promise.all([
+      api.listTemplates(),
+      api.listRecords(),
+      api.listFiles(),
+      api.getMonitorConfig(),
+    ])
+      .then(([tpls, recs, files, mCfg]) => {
         setTemplates(tpls);
         setRecordCount(recs.length);
         setFileCount(files.length);
+        setMonitorEnabled(mCfg.enabled);
       })
       .catch(() => {
         // Backend starting up
       });
   }, [refreshKey]);
 
+  // Global background worker: automatically extract any PDFs ingested by the Rust folder monitor
+  useEffect(() => {
+    let cancelled = false;
+    const processPending = async () => {
+      try {
+        const pending = await api.listPendingMonitorPdfs();
+        if (cancelled || pending.length === 0) return;
+
+        let tpls = templatesRef.current;
+        if (tpls.length === 0) {
+          tpls = await api.listTemplates();
+          if (cancelled) return;
+          setTemplates(tpls);
+        }
+
+        let completedAny = false;
+        for (const pdf of pending) {
+          if (processingPdfIdsRef.current.has(pdf.id)) continue;
+          const tpl = tpls.find((t) => t.id === pdf.template_id);
+          if (!tpl) continue;
+
+          processingPdfIdsRef.current.add(pdf.id);
+          try {
+            const doc = await loadPdfDocument(api.getFileContentUrl(pdf.id));
+            const values = await extractFieldsFromPdf(doc, tpl.fields);
+            await api.completeMonitorTask({
+              pdf_file_id: pdf.id,
+              template_id: tpl.id,
+              page_count: doc.numPages,
+              values,
+            });
+            completedAny = true;
+            toast({
+              title: `目录监控已自动入库：${pdf.filename}`,
+              description: `使用模板「${tpl.name}」提取了 ${values.length} 个字段`,
+              status: 'success',
+              duration: 3500,
+            });
+          } catch (err) {
+            console.error('Auto-extract monitored PDF failed:', pdf.filename, err);
+          } finally {
+            processingPdfIdsRef.current.delete(pdf.id);
+          }
+        }
+
+        if (completedAny && !cancelled) {
+          refreshAll();
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+
+    processPending();
+    const timer = setInterval(processPending, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [refreshAll, toast]);
+
   const navItems: {
     id: ViewId;
     label: string;
     icon: React.ReactNode;
-    badge?: number;
+    badge?: number | string;
+    badgeScheme?: string;
     section: 'workflow' | 'assets';
   }[] = [
     { id: 'dashboard', label: 'Dashboard 看板', icon: <LayoutDashboard size={16} />, section: 'workflow' },
@@ -160,6 +242,14 @@ export default function App() {
       label: '模板区域标注',
       icon: <ScanLine size={16} />,
       badge: templates.length,
+      section: 'workflow',
+    },
+    {
+      id: 'monitor',
+      label: '目录自动监控',
+      icon: <FolderSearch size={16} />,
+      badge: monitorEnabled ? 'ON' : undefined,
+      badgeScheme: 'green',
       section: 'workflow',
     },
     {
@@ -250,7 +340,7 @@ export default function App() {
                   <Text flex={1}>{item.label}</Text>
                   {item.badge !== undefined && (
                     <Badge
-                      colorScheme={isActive ? 'blue' : 'gray'}
+                      colorScheme={item.badgeScheme || (isActive ? 'blue' : 'gray')}
                       borderRadius="full"
                       px={2}
                       fontSize="11px"
@@ -298,7 +388,7 @@ export default function App() {
                   <Text flex={1}>{item.label}</Text>
                   {item.badge !== undefined && (
                     <Badge
-                      colorScheme={isActive ? 'blue' : 'gray'}
+                      colorScheme={item.badgeScheme || (isActive ? 'blue' : 'gray')}
                       borderRadius="full"
                       px={2}
                       fontSize="11px"
@@ -414,6 +504,15 @@ export default function App() {
             )}
             {activeView === 'templates' && (
               <TemplatesPage templates={templates} onChanged={refreshAll} />
+            )}
+            {activeView === 'monitor' && (
+              <MonitorPage
+                templates={templates}
+                refreshKey={refreshKey}
+                onConfigChanged={(cfg: MonitorConfig) => setMonitorEnabled(cfg.enabled)}
+                onSelectRecord={(rec) => setSelectedRecord(rec)}
+                onNavigate={(v) => setActiveView(v as ViewId)}
+              />
             )}
             {activeView === 'records' && (
               <RecordsPage

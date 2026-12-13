@@ -4,6 +4,7 @@
 # Rust backend
 backend/target/
 backend/data/
+dist/
 
 # Frontend
 frontend/node_modules/

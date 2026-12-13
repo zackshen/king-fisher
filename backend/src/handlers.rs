@@ -14,8 +14,10 @@ use uuid::Uuid;
 
 use crate::db;
 use crate::models::{
-    CreateRecordRequest, CreateTemplateRequest, UpdateRecordRequest, UpdateTemplateRequest,
+    CompleteMonitorTaskRequest, CreateRecordRequest, CreateTemplateRequest,
+    UpdateMonitorConfigRequest, UpdateRecordRequest, UpdateTemplateRequest,
 };
+use crate::monitor;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -137,6 +139,23 @@ pub async fn upload_file(
     }
 
     let bytes = file_bytes.ok_or((StatusCode::BAD_REQUEST, "Missing PDF file field".to_string()))?;
+    let content_hash = db::sha256_hex(&bytes);
+
+    {
+        let conn = state.db.lock().map_err(internal_err)?;
+        if let Some(existing) = db::find_pdf_by_hash(&conn, &content_hash).map_err(internal_err)? {
+            return Ok((
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": "duplicate",
+                    "message": format!("文件「{}」与已上传的「{}」内容完全一致，已自动去重", filename, existing.filename),
+                    "existing": existing
+                })),
+            )
+                .into_response());
+        }
+    }
+
     let id = format!("pdf-{}", &Uuid::new_v4().to_string()[..8]);
     fs::create_dir_all(&state.storage_dir).map_err(internal_err)?;
     let disk_path = state.storage_dir.join(format!("{}.pdf", id));
@@ -150,11 +169,12 @@ pub async fn upload_file(
         bytes.len() as i64,
         page_count,
         &disk_path.to_string_lossy(),
+        &content_hash,
         template_id.as_deref(),
     )
     .map_err(internal_err)?;
 
-    Ok((StatusCode::CREATED, Json(pdf)))
+    Ok((StatusCode::CREATED, Json(pdf)).into_response())
 }
 
 pub async fn get_file_content(
@@ -244,5 +264,149 @@ pub async fn delete_record(
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
         Ok((StatusCode::NOT_FOUND, "Record not found").into_response())
+    }
+}
+
+// ---------- Directory Monitor ----------
+pub async fn get_monitor_config(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    let cfg = db::get_monitor_config(&conn).map_err(internal_err)?;
+    Ok(Json(cfg))
+}
+
+pub async fn update_monitor_config(
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateMonitorConfigRequest>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    let cfg = db::update_monitor_config(&conn, &payload).map_err(internal_err)?;
+    Ok(Json(cfg))
+}
+
+pub async fn list_monitor_logs(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    let logs = db::list_monitor_logs(&conn, 100).map_err(internal_err)?;
+    Ok(Json(logs))
+}
+
+pub async fn clear_monitor_logs(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    db::clear_monitor_logs(&conn).map_err(internal_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn trigger_monitor_scan(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let summary = tokio::task::spawn_blocking(move || monitor::scan_watch_dir_once(&state, true))
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(summary))
+}
+
+pub async fn list_pending_monitor_pdfs(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    let pending = db::list_pending_monitor_pdfs(&conn).map_err(internal_err)?;
+    Ok(Json(pending))
+}
+
+pub async fn complete_monitor_task(
+    State(state): State<AppState>,
+    Json(payload): Json<CompleteMonitorTaskRequest>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    let _ = db::update_pdf_page_count(&conn, &payload.pdf_file_id, payload.page_count);
+    let rec = db::create_record(
+        &conn,
+        &CreateRecordRequest {
+            pdf_file_id: payload.pdf_file_id.clone(),
+            template_id: payload.template_id.clone(),
+            review_status: Some("confirmed".to_string()),
+            values: payload.values.clone(),
+        },
+    )
+    .map_err(internal_err)?;
+    let _ = db::update_monitor_log_completed(
+        &conn,
+        &payload.pdf_file_id,
+        &rec.id,
+        payload.values.len(),
+    );
+    Ok((StatusCode::CREATED, Json(rec)))
+}
+
+pub async fn pick_monitor_directory() -> Result<impl IntoResponse, (StatusCode, String)> {
+    let result = tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let output = std::process::Command::new("osascript")
+                .args([
+                    "-e",
+                    "POSIX path of (choose folder with prompt \"选择需要监控的 PDF 目录\")",
+                ])
+                .output()
+                .map_err(|e| format!("无法打开系统目录选择器：{}", e))?;
+
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout)
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                let normalized = if path.is_empty() { "/".to_string() } else { path };
+                Ok(Some(normalized))
+            } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if stderr.contains("-128") || stderr.to_lowercase().contains("cancel") {
+                    Ok(None)
+                } else {
+                    Err(format!("目录选择失败：{}", stderr.trim()))
+                }
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let output = std::process::Command::new("zenity")
+                .args(["--file-selection", "--directory", "--title=选择需要监控的 PDF 目录"])
+                .output()
+                .map_err(|e| format!("无法打开系统目录选择器（需要 zenity）：{}", e))?;
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                Ok(if path.is_empty() { None } else { Some(path) })
+            } else {
+                Ok(None)
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = '选择需要监控的 PDF 目录'; if ($f.ShowDialog() -eq 'OK') { Write-Output $f.SelectedPath }";
+            let output = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", script])
+                .output()
+                .map_err(|e| format!("无法打开系统目录选择器：{}", e))?;
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                Ok(if path.is_empty() { None } else { Some(path) })
+            } else {
+                Ok(None)
+            }
+        }
+    })
+    .await
+    .map_err(internal_err)?;
+
+    match result {
+        Ok(Some(path)) => Ok(Json(serde_json::json!({ "cancelled": false, "path": path }))),
+        Ok(None) => Ok(Json(serde_json::json!({ "cancelled": true, "path": null }))),
+        Err(msg) => Err((StatusCode::INTERNAL_SERVER_ERROR, msg)),
     }
 }

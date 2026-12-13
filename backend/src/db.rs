@@ -2,12 +2,22 @@ use std::fs;
 use std::path::Path;
 use chrono::Utc;
 use rusqlite::{params, Connection, Result};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
 
 use crate::models::{
     CreateRecordRequest, CreateTemplateRequest, DailyTrendPoint, DashboardStats, ExtractedRecord,
-    PdfFile, RecordFieldValue, Template, TemplateBreakdown, TemplateField, UpdateRecordRequest,
-    UpdateTemplateRequest,
+    MonitorConfig, MonitorLog, PdfFile, RecordFieldValue, Template, TemplateBreakdown,
+    TemplateField, UpdateMonitorConfigRequest, UpdateRecordRequest, UpdateTemplateRequest,
 };
 use crate::sample_pdf::generate_sample_pdf;
 
@@ -46,6 +56,7 @@ pub fn init_db(conn: &Connection, storage_dir: &Path) -> Result<()> {
             file_size INTEGER NOT NULL,
             page_count INTEGER NOT NULL DEFAULT 1,
             storage_path TEXT NOT NULL,
+            content_hash TEXT,
             template_id TEXT,
             status TEXT NOT NULL DEFAULT 'uploaded',
             uploaded_at TEXT NOT NULL
@@ -77,7 +88,107 @@ pub fn init_db(conn: &Connection, storage_dir: &Path) -> Result<()> {
             height REAL NOT NULL,
             FOREIGN KEY (record_id) REFERENCES extracted_records(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS monitor_config (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 0,
+            watch_dir TEXT NOT NULL DEFAULT '',
+            template_id TEXT,
+            poll_interval_secs INTEGER NOT NULL DEFAULT 3,
+            last_scan_at TEXT
+        );
+
+        INSERT OR IGNORE INTO monitor_config (id, enabled, watch_dir, template_id, poll_interval_secs)
+        VALUES (1, 0, '', NULL, 3);
+
+        CREATE TABLE IF NOT EXISTS monitor_logs (
+            id TEXT PRIMARY KEY,
+            filename TEXT NOT NULL,
+            status TEXT NOT NULL,
+            message TEXT NOT NULL DEFAULT '',
+            pdf_file_id TEXT,
+            record_id TEXT,
+            template_id TEXT,
+            created_at TEXT NOT NULL
+        );
         ",
+    )?;
+
+    // Safe migration for existing databases without content_hash column
+    let has_hash_col: bool = {
+        let mut stmt = conn.prepare("PRAGMA table_info(pdf_files)")?;
+        let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        let mut found = false;
+        for c in cols {
+            if c? == "content_hash" {
+                found = true;
+                break;
+            }
+        }
+        found
+    };
+    if !has_hash_col {
+        conn.execute("ALTER TABLE pdf_files ADD COLUMN content_hash TEXT", [])?;
+    }
+
+    // Backfill content_hash for any existing rows missing it
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, storage_path FROM pdf_files WHERE content_hash IS NULL OR content_hash = ''",
+        )?;
+        let missing: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+        for (id, path) in missing {
+            if let Ok(bytes) = fs::read(&path) {
+                let hash = sha256_hex(&bytes);
+                let _ = conn.execute(
+                    "UPDATE pdf_files SET content_hash = ?1 WHERE id = ?2",
+                    params![hash, id],
+                );
+            }
+        }
+    }
+
+    // Deduplicate any pre-existing duplicate pdf_files rows before enforcing UNIQUE index
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, content_hash, storage_path FROM pdf_files
+             WHERE content_hash IS NOT NULL AND content_hash != ''
+             ORDER BY uploaded_at ASC",
+        )?;
+        let rows: Vec<(String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let mut canonical_by_hash: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for (id, hash, path) in rows {
+            if let Some(keep_id) = canonical_by_hash.get(&hash) {
+                let _ = conn.execute(
+                    "UPDATE extracted_records SET pdf_file_id = ?1 WHERE pdf_file_id = ?2",
+                    params![keep_id, &id],
+                );
+                let _ = conn.execute(
+                    "UPDATE templates SET sample_file_id = ?1 WHERE sample_file_id = ?2",
+                    params![keep_id, &id],
+                );
+                let _ = conn.execute("DELETE FROM pdf_files WHERE id = ?1", params![&id]);
+                let _ = fs::remove_file(&path);
+            } else {
+                canonical_by_hash.insert(hash, id);
+            }
+        }
+    }
+
+    // Enforce strict database-level uniqueness on PDF content_hash
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pdf_files_content_hash
+         ON pdf_files(content_hash)
+         WHERE content_hash IS NOT NULL AND content_hash != ''",
+        [],
     )?;
 
     let tpl_count: i64 = conn.query_row("SELECT COUNT(*) FROM templates", [], |r| r.get(0))?;
@@ -276,14 +387,16 @@ fn seed_demo_data(conn: &Connection, storage_dir: &Path) -> Result<()> {
             }
         }
 
+        let hash = sha256_hex(&pdf_bytes);
         conn.execute(
-            "INSERT INTO pdf_files (id, filename, file_size, page_count, storage_path, template_id, status, uploaded_at)
-             VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7)",
+            "INSERT INTO pdf_files (id, filename, file_size, page_count, storage_path, content_hash, template_id, status, uploaded_at)
+             VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8)",
             params![
                 &file_id,
                 s.filename,
                 pdf_bytes.len() as i64,
                 disk_path.to_string_lossy().to_string(),
+                &hash,
                 s.tpl_id,
                 s.status,
                 s.extracted_at
@@ -506,6 +619,34 @@ pub fn delete_template(conn: &Connection, id: &str) -> Result<bool> {
 }
 
 // ---------- PDF Files ----------
+pub fn find_pdf_by_hash(conn: &Connection, hash: &str) -> Result<Option<PdfFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.filename, f.file_size, f.page_count, f.content_hash, f.template_id, t.name, f.status, f.uploaded_at,
+                (SELECT COUNT(*) FROM extracted_records r WHERE r.pdf_file_id = f.id) as rec_count
+         FROM pdf_files f
+         LEFT JOIN templates t ON f.template_id = t.id
+         WHERE f.content_hash = ?1
+         LIMIT 1",
+    )?;
+    let mut rows = stmt.query(params![hash])?;
+    if let Some(row) = rows.next()? {
+        Ok(Some(PdfFile {
+            id: row.get(0)?,
+            filename: row.get(1)?,
+            file_size: row.get(2)?,
+            page_count: row.get(3)?,
+            content_hash: row.get(4)?,
+            template_id: row.get(5)?,
+            template_name: row.get(6)?,
+            status: row.get(7)?,
+            uploaded_at: row.get(8)?,
+            record_count: row.get(9)?,
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
 pub fn insert_pdf_file(
     conn: &Connection,
     id: &str,
@@ -513,13 +654,14 @@ pub fn insert_pdf_file(
     file_size: i64,
     page_count: i32,
     storage_path: &str,
+    content_hash: &str,
     template_id: Option<&str>,
 ) -> Result<PdfFile> {
     let now = Utc::now().to_rfc3339();
     conn.execute(
-        "INSERT INTO pdf_files (id, filename, file_size, page_count, storage_path, template_id, status, uploaded_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'uploaded', ?7)",
-        params![id, filename, file_size, page_count, storage_path, template_id, &now],
+        "INSERT INTO pdf_files (id, filename, file_size, page_count, storage_path, content_hash, template_id, status, uploaded_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'uploaded', ?8)",
+        params![id, filename, file_size, page_count, storage_path, content_hash, template_id, &now],
     )?;
 
     Ok(PdfFile {
@@ -527,6 +669,7 @@ pub fn insert_pdf_file(
         filename: filename.to_string(),
         file_size,
         page_count,
+        content_hash: Some(content_hash.to_string()),
         template_id: template_id.map(|s| s.to_string()),
         template_name: None,
         status: "uploaded".to_string(),
@@ -537,7 +680,7 @@ pub fn insert_pdf_file(
 
 pub fn list_pdf_files(conn: &Connection) -> Result<Vec<PdfFile>> {
     let mut stmt = conn.prepare(
-        "SELECT f.id, f.filename, f.file_size, f.page_count, f.template_id, t.name, f.status, f.uploaded_at,
+        "SELECT f.id, f.filename, f.file_size, f.page_count, f.content_hash, f.template_id, t.name, f.status, f.uploaded_at,
                 (SELECT COUNT(*) FROM extracted_records r WHERE r.pdf_file_id = f.id) as rec_count
          FROM pdf_files f
          LEFT JOIN templates t ON f.template_id = t.id
@@ -549,11 +692,12 @@ pub fn list_pdf_files(conn: &Connection) -> Result<Vec<PdfFile>> {
             filename: row.get(1)?,
             file_size: row.get(2)?,
             page_count: row.get(3)?,
-            template_id: row.get(4)?,
-            template_name: row.get(5)?,
-            status: row.get(6)?,
-            uploaded_at: row.get(7)?,
-            record_count: row.get(8)?,
+            content_hash: row.get(4)?,
+            template_id: row.get(5)?,
+            template_name: row.get(6)?,
+            status: row.get(7)?,
+            uploaded_at: row.get(8)?,
+            record_count: row.get(9)?,
         })
     })?;
     let mut files = Vec::new();
@@ -889,4 +1033,190 @@ pub fn get_dashboard_stats(
         daily_trend,
         recent_records,
     })
+}
+
+// ---------- Monitor Config & Logs ----------
+pub fn get_monitor_config(conn: &Connection) -> Result<MonitorConfig> {
+    conn.query_row(
+        "SELECT enabled, watch_dir, template_id, poll_interval_secs, last_scan_at
+         FROM monitor_config WHERE id = 1",
+        [],
+        |row| {
+            let enabled_int: i64 = row.get(0)?;
+            let watch_dir: String = row.get(1)?;
+            let dir_exists = !watch_dir.trim().is_empty() && Path::new(watch_dir.trim()).is_dir();
+            Ok(MonitorConfig {
+                enabled: enabled_int != 0,
+                watch_dir,
+                template_id: row.get(2)?,
+                poll_interval_secs: row.get(3)?,
+                last_scan_at: row.get(4)?,
+                dir_exists,
+            })
+        },
+    )
+}
+
+pub fn update_monitor_config(
+    conn: &Connection,
+    req: &UpdateMonitorConfigRequest,
+) -> Result<MonitorConfig> {
+    let interval = req.poll_interval_secs.unwrap_or(3).clamp(2, 86400);
+    let clean_dir = req.watch_dir.trim().to_string();
+    let tpl_id = req
+        .template_id
+        .as_ref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    conn.execute(
+        "UPDATE monitor_config
+         SET enabled = ?1, watch_dir = ?2, template_id = ?3, poll_interval_secs = ?4
+         WHERE id = 1",
+        params![if req.enabled { 1 } else { 0 }, clean_dir, tpl_id, interval],
+    )?;
+
+    get_monitor_config(conn)
+}
+
+pub fn touch_monitor_last_scan(conn: &Connection) -> Result<()> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE monitor_config SET last_scan_at = ?1 WHERE id = 1",
+        params![now],
+    )?;
+    Ok(())
+}
+
+pub fn insert_monitor_log(
+    conn: &Connection,
+    filename: &str,
+    status: &str,
+    message: &str,
+    pdf_file_id: Option<&str>,
+    record_id: Option<&str>,
+    template_id: Option<&str>,
+) -> Result<MonitorLog> {
+    let id = format!("mlog-{}", &Uuid::new_v4().to_string()[..8]);
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO monitor_logs (id, filename, status, message, pdf_file_id, record_id, template_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![&id, filename, status, message, pdf_file_id, record_id, template_id, &now],
+    )?;
+    Ok(MonitorLog {
+        id,
+        filename: filename.to_string(),
+        status: status.to_string(),
+        message: message.to_string(),
+        pdf_file_id: pdf_file_id.map(|s| s.to_string()),
+        record_id: record_id.map(|s| s.to_string()),
+        template_id: template_id.map(|s| s.to_string()),
+        created_at: now,
+    })
+}
+
+pub fn update_monitor_log_completed(
+    conn: &Connection,
+    pdf_file_id: &str,
+    record_id: &str,
+    field_count: usize,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE monitor_logs
+         SET status = 'completed', record_id = ?1, message = ?2
+         WHERE pdf_file_id = ?3 AND status = 'pending_extract'",
+        params![
+            record_id,
+            format!("已自动提取 {} 个字段并入库", field_count),
+            pdf_file_id
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn list_monitor_logs(conn: &Connection, limit: i64) -> Result<Vec<MonitorLog>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, filename, status, message, pdf_file_id, record_id, template_id, created_at
+         FROM monitor_logs
+         ORDER BY created_at DESC
+         LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit], |row| {
+        Ok(MonitorLog {
+            id: row.get(0)?,
+            filename: row.get(1)?,
+            status: row.get(2)?,
+            message: row.get(3)?,
+            pdf_file_id: row.get(4)?,
+            record_id: row.get(5)?,
+            template_id: row.get(6)?,
+            created_at: row.get(7)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+pub fn clear_monitor_logs(conn: &Connection) -> Result<()> {
+    conn.execute("DELETE FROM monitor_logs", [])?;
+    Ok(())
+}
+
+pub fn insert_monitored_pdf(
+    conn: &Connection,
+    id: &str,
+    filename: &str,
+    file_size: i64,
+    storage_path: &str,
+    content_hash: &str,
+    template_id: &str,
+) -> Result<()> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO pdf_files (id, filename, file_size, page_count, storage_path, content_hash, template_id, status, uploaded_at)
+         VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, 'pending_extract', ?7)",
+        params![id, filename, file_size, storage_path, content_hash, template_id, &now],
+    )?;
+    Ok(())
+}
+
+pub fn list_pending_monitor_pdfs(conn: &Connection) -> Result<Vec<PdfFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.filename, f.file_size, f.page_count, f.content_hash, f.template_id, t.name, f.status, f.uploaded_at, 0
+         FROM pdf_files f
+         LEFT JOIN templates t ON f.template_id = t.id
+         WHERE f.status = 'pending_extract'
+         ORDER BY f.uploaded_at ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(PdfFile {
+            id: row.get(0)?,
+            filename: row.get(1)?,
+            file_size: row.get(2)?,
+            page_count: row.get(3)?,
+            content_hash: row.get(4)?,
+            template_id: row.get(5)?,
+            template_name: row.get(6)?,
+            status: row.get(7)?,
+            uploaded_at: row.get(8)?,
+            record_count: row.get(9)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+pub fn update_pdf_page_count(conn: &Connection, pdf_file_id: &str, page_count: i32) -> Result<()> {
+    conn.execute(
+        "UPDATE pdf_files SET page_count = ?1 WHERE id = ?2",
+        params![page_count.max(1), pdf_file_id],
+    )?;
+    Ok(())
 }

@@ -61,6 +61,7 @@ pub struct PdfFile {
     pub filename: String,
     pub file_size: i64,
     pub page_count: i32,
+    pub content_hash: Option<String>,
     pub template_id: Option<String>,
     pub template_name: Option<String>,
     pub status: String, // "uploaded" | "extracted" | "confirmed"
@@ -138,4 +139,42 @@ pub struct DailyTrendPoint {
     pub date: String,
     pub records: i64,
     pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonitorConfig {
+    pub enabled: bool,
+    pub watch_dir: String,
+    pub template_id: Option<String>,
+    pub poll_interval_secs: i64,
+    pub last_scan_at: Option<String>,
+    pub dir_exists: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMonitorConfigRequest {
+    pub enabled: bool,
+    pub watch_dir: String,
+    pub template_id: Option<String>,
+    pub poll_interval_secs: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonitorLog {
+    pub id: String,
+    pub filename: String,
+    pub status: String, // "pending_extract" | "completed" | "duplicate" | "error"
+    pub message: String,
+    pub pdf_file_id: Option<String>,
+    pub record_id: Option<String>,
+    pub template_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompleteMonitorTaskRequest {
+    pub pdf_file_id: String,
+    pub template_id: String,
+    pub page_count: i32,
+    pub values: Vec<RecordFieldValue>,
 }
