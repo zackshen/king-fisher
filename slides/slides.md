@@ -42,15 +42,12 @@ mdc: true
       <div class="text-xs text-slate-500 mt-1">维度 × 指标自动生成图表</div>
     </div>
   </div>
-
-  <a
-    href="https://github.com/zackshen/king-fisher"
-    target="_blank"
-    class="mt-8 inline-flex items-center gap-2 text-xs text-slate-500 hover:text-blue-600 transition-colors !border-none"
-  >
-    <span class="font-semibold text-slate-600">GitHub:</span>
-    <span class="font-mono underline underline-offset-4">https://github.com/zackshen/king-fisher</span>
-  </a>
+  <div class="mt-8">
+    <a href="https://github.com/zackshen/king-fisher" target="_blank" class="inline-flex items-center gap-2 text-xs text-slate-500 hover:text-blue-600 transition-colors !border-none">
+      <span class="font-semibold text-slate-600">GitHub:</span>
+      <span class="font-mono underline underline-offset-4">https://github.com/zackshen/king-fisher</span>
+    </a>
+  </div>
 </div>
 
 ---
