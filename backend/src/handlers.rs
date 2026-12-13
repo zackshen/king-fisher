@@ -41,6 +41,40 @@ fn internal_err<E: std::fmt::Display>(err: E) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
 }
 
+/// RFC 5987 UTF-8 percent-encoding for Content-Disposition filenames (supports CJK / Unicode across all OSes).
+fn percent_encode_utf8(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for &b in input.as_bytes() {
+        let is_unreserved = b.is_ascii_alphanumeric()
+            || matches!(b, b'-' | b'.' | b'_' | b'~');
+        if is_unreserved {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn ascii_fallback_filename(input: &str) -> String {
+    let cleaned: String = input
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() || trimmed == ".pdf" {
+        "document.pdf".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 // ---------- Health ----------
 pub async fn health() -> impl IntoResponse {
     Json(serde_json::json!({ "status": "ok", "service": "king-fisher-backend" }))
@@ -187,8 +221,18 @@ pub async fn get_file_content(
 
     match entry {
         Some((path, filename)) => {
-            let bytes = fs::read(&path).map_err(internal_err)?;
-            let disposition = format!("inline; filename=\"{}\"", filename.replace('"', ""));
+            let resolved_path = if std::path::Path::new(&path).is_file() {
+                PathBuf::from(&path)
+            } else {
+                state.storage_dir.join(format!("{}.pdf", id))
+            };
+            let bytes = fs::read(&resolved_path).map_err(internal_err)?;
+            let ascii_name = ascii_fallback_filename(&filename);
+            let encoded_name = percent_encode_utf8(&filename);
+            let disposition = format!(
+                "inline; filename=\"{}\"; filename*=UTF-8''{}",
+                ascii_name, encoded_name
+            );
             Ok((
                 [
                     (header::CONTENT_TYPE, "application/pdf".to_string()),
@@ -211,7 +255,9 @@ pub async fn delete_file(
     drop(conn);
 
     if let Some(path) = removed {
-        let _ = fs::remove_file(path);
+        if fs::remove_file(&path).is_err() {
+            let _ = fs::remove_file(state.storage_dir.join(format!("{}.pdf", id)));
+        }
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
         Ok((StatusCode::NOT_FOUND, "PDF file not found").into_response())
@@ -381,23 +427,55 @@ pub async fn pick_monitor_directory() -> Result<impl IntoResponse, (StatusCode, 
 
         #[cfg(target_os = "linux")]
         {
-            let output = std::process::Command::new("zenity")
+            let has_gui = std::env::var("DISPLAY").is_ok()
+                || std::env::var("WAYLAND_DISPLAY").is_ok();
+            if !has_gui {
+                return Err("当前 Linux 环境未检测到图形桌面，请手动输入监控目录路径".to_string());
+            }
+
+            if let Ok(output) = std::process::Command::new("zenity")
                 .args(["--file-selection", "--directory", "--title=选择需要监控的 PDF 目录"])
                 .output()
-                .map_err(|e| format!("无法打开系统目录选择器（需要 zenity）：{}", e))?;
-            if output.status.success() {
-                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                Ok(if path.is_empty() { None } else { Some(path) })
-            } else {
-                Ok(None)
+            {
+                if output.status.success() {
+                    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                    return Ok(if path.is_empty() { None } else { Some(path) });
+                } else {
+                    return Ok(None);
+                }
             }
+
+            if let Ok(output) = std::process::Command::new("kdialog")
+                .args(["--getexistingdirectory", ".", "--title", "选择需要监控的 PDF 目录"])
+                .output()
+            {
+                if output.status.success() {
+                    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                    return Ok(if path.is_empty() { None } else { Some(path) });
+                } else {
+                    return Ok(None);
+                }
+            }
+
+            Err("未找到系统目录选择器（请安装 zenity 或 kdialog，或手动输入目录路径）".to_string())
         }
 
         #[cfg(target_os = "windows")]
         {
-            let script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = '选择需要监控的 PDF 目录'; if ($f.ShowDialog() -eq 'OK') { Write-Output $f.SelectedPath }";
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+            let script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                Add-Type -AssemblyName System.Windows.Forms; \
+                $f = New-Object System.Windows.Forms.FolderBrowserDialog; \
+                $f.Description = '选择需要监控的 PDF 目录'; \
+                $f.ShowNewFolderButton = $true; \
+                if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { \
+                    [Console]::Out.Write($f.SelectedPath) \
+                }";
             let output = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-Command", script])
+                .args(["-NoProfile", "-STA", "-Command", script])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output()
                 .map_err(|e| format!("无法打开系统目录选择器：{}", e))?;
             if output.status.success() {

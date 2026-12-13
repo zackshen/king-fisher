@@ -25,6 +25,8 @@ use crate::sample_pdf::generate_sample_pdf;
 pub fn init_db(conn: &Connection, storage_dir: &Path) -> Result<()> {
     conn.execute_batch(
         "
+        PRAGMA journal_mode = WAL;
+        PRAGMA busy_timeout = 5000;
         PRAGMA foreign_keys = ON;
 
         CREATE TABLE IF NOT EXISTS templates (

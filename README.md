@@ -15,7 +15,14 @@
 支持通过 `rust-embed` 将前端生产构建产物直接嵌入 Rust Release 二进制，生成零外部依赖的单文件可执行程序：
 
 ```bash
+# macOS / Linux 本机打包
 ./scripts/build-single-binary.sh
+
+# macOS 交叉编译 Windows x86_64 单文件（dist/king-fisher.exe）
+./scripts/build-windows-binary.sh
+
+# Windows 原生打包（PowerShell）
+.\scripts\build-single-binary.ps1
 ```
 
 打包完成后直接运行（默认监听 `http://127.0.0.1:8080`，支持通过 `HOST`、`PORT`、`KF_DATA_DIR` 环境变量自定义）：

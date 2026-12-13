@@ -142,13 +142,21 @@ pub fn scan_watch_dir_once(state: &AppState, force: bool) -> ScanSummary {
             .ok()
             .and_then(|p| p.to_str())
             .unwrap_or(&filename)
-            .to_string();
+            .replace('\\', "/");
 
         scanned_files += 1;
 
         let bytes = match fs::read(&path) {
-            Ok(b) if b.len() >= 8 && b.starts_with(b"%PDF") => b,
-            _ => continue, // Skip empty or still-being-written files
+            Ok(b)
+                if b.len() >= 16
+                    && b.starts_with(b"%PDF")
+                    && b[b.len().saturating_sub(2048)..]
+                        .windows(5)
+                        .any(|w| w == b"%%EOF") =>
+            {
+                b
+            }
+            _ => continue, // Skip empty or still-being-written PDF files
         };
 
         let content_hash = db::sha256_hex(&bytes);

@@ -67,15 +67,37 @@ async fn static_handler(uri: Uri) -> impl IntoResponse {
     }
 }
 
+fn resolve_default_data_dir() -> PathBuf {
+    if let Ok(custom) = std::env::var("KF_DATA_DIR") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    // When running a standalone binary (not inside target/debug or target/release),
+    // store data/ next to the executable so double-clicking from Finder/Explorer always works.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let parent_str = parent.to_string_lossy();
+            let is_cargo_target = parent_str.ends_with("target/debug")
+                || parent_str.ends_with("target/release")
+                || parent_str.ends_with("target\\debug")
+                || parent_str.ends_with("target\\release");
+            if !is_cargo_target {
+                return parent.join("data");
+            }
+        }
+    }
+    PathBuf::from("data")
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse().unwrap()))
         .init();
 
-    let data_dir = std::env::var("KF_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("data"));
+    let data_dir = resolve_default_data_dir();
     let storage_dir = data_dir.join("pdfs");
     std::fs::create_dir_all(&storage_dir).expect("failed to create storage directory");
 
