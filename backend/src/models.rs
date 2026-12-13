@@ -178,3 +178,22 @@ pub struct CompleteMonitorTaskRequest {
     pub page_count: i32,
     pub values: Vec<RecordFieldValue>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationItem {
+    pub id: String,
+    pub title: String,
+    pub message: String,
+    pub level: String, // "info" | "success" | "warning" | "error"
+    pub filename: Option<String>,
+    pub pdf_file_id: Option<String>,
+    pub record_id: Option<String>,
+    pub is_read: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotificationsResponse {
+    pub unread_count: i64,
+    pub items: Vec<NotificationItem>,
+}

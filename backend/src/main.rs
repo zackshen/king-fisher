@@ -138,6 +138,18 @@ async fn main() {
             "/api/monitor/complete",
             axum::routing::post(handlers::complete_monitor_task),
         )
+        .route(
+            "/api/notifications",
+            get(handlers::list_notifications).delete(handlers::clear_notifications),
+        )
+        .route(
+            "/api/notifications/read-all",
+            axum::routing::post(handlers::mark_all_notifications_read),
+        )
+        .route(
+            "/api/notifications/:id/read",
+            axum::routing::post(handlers::mark_notification_read),
+        )
         .fallback(static_handler)
         .layer(DefaultBodyLimit::max(50 * 1024 * 1024)) // 50MB PDF limit
         .layer(cors)

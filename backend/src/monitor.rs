@@ -200,6 +200,15 @@ pub fn scan_watch_dir_once(state: &AppState, force: bool) -> ScanSummary {
                     None,
                     Some(&template_id),
                 );
+                let _ = db::create_notification(
+                    &conn,
+                    "监控目录发现新 PDF",
+                    &format!("已捕获「{}」，正在自动提取字段...", rel_display),
+                    "info",
+                    Some(&rel_display),
+                    Some(&pdf_id),
+                    None,
+                );
                 ingested_new += 1;
                 tracing::info!("Monitor ingested new PDF: {} ({})", rel_display, pdf_id);
             }

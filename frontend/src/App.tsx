@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { api } from './api/client';
 import { KingfisherLogo } from './components/KingfisherLogo';
+import { NotificationCenter } from './components/NotificationCenter';
 import { TraceDrawer } from './components/TraceDrawer';
 import { DashboardPage } from './pages/DashboardPage';
 import { FilesPage } from './pages/FilesPage';
@@ -33,7 +34,7 @@ import { MonitorPage } from './pages/MonitorPage';
 import { RecordsPage } from './pages/RecordsPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { UploadExtractPage } from './pages/UploadExtractPage';
-import type { ExtractedRecord, MonitorConfig, Template } from './types';
+import type { ExtractedRecord, MonitorConfig, NotificationItem, Template } from './types';
 import { extractFieldsFromPdf, loadPdfDocument } from './utils/pdf';
 
 type ViewId = 'dashboard' | 'upload' | 'templates' | 'monitor' | 'records' | 'files';
@@ -83,6 +84,8 @@ export default function App() {
   const [recordCount, setRecordCount] = useState(0);
   const [fileCount, setFileCount] = useState(0);
   const [monitorEnabled, setMonitorEnabled] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedRecord, setSelectedRecord] = useState<ExtractedRecord | null>(null);
 
@@ -148,29 +151,74 @@ export default function App() {
     setRefreshKey((k) => k + 1);
   }, []);
 
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const resp = await api.listNotifications();
+      setNotifications(resp.items);
+      setUnreadCount(resp.unread_count);
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, []);
+
   useEffect(() => {
     Promise.all([
       api.listTemplates(),
       api.listRecords(),
       api.listFiles(),
       api.getMonitorConfig(),
+      api.listNotifications(),
     ])
-      .then(([tpls, recs, files, mCfg]) => {
+      .then(([tpls, recs, files, mCfg, ntf]) => {
         setTemplates(tpls);
         setRecordCount(recs.length);
         setFileCount(files.length);
         setMonitorEnabled(mCfg.enabled);
+        setNotifications(ntf.items);
+        setUnreadCount(ntf.unread_count);
       })
       .catch(() => {
         // Backend starting up
       });
   }, [refreshKey]);
 
+  const handleClickNotification = async (item: NotificationItem) => {
+    if (!item.is_read) {
+      await api.markNotificationRead(item.id).catch(() => {});
+      fetchNotifications();
+    }
+    if (item.record_id) {
+      try {
+        const recs = await api.listRecords();
+        const found = recs.find((r) => r.id === item.record_id);
+        if (found) {
+          setSelectedRecord(found);
+          return;
+        }
+      } catch {
+        // Fallback to monitor view
+      }
+    }
+    setActiveView('monitor');
+  };
+
+  const handleMarkAllRead = async () => {
+    await api.markAllNotificationsRead().catch(() => {});
+    fetchNotifications();
+  };
+
+  const handleClearNotifications = async () => {
+    await api.clearNotifications().catch(() => {});
+    setNotifications([]);
+    setUnreadCount(0);
+  };
+
   // Global background worker: automatically extract any PDFs ingested by the Rust folder monitor
   useEffect(() => {
     let cancelled = false;
     const processPending = async () => {
       try {
+        await fetchNotifications();
         const pending = await api.listPendingMonitorPdfs();
         if (cancelled || pending.length === 0) return;
 
@@ -225,7 +273,7 @@ export default function App() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [refreshAll, toast]);
+  }, [refreshAll, fetchNotifications, toast]);
 
   const navItems: {
     id: ViewId;
@@ -462,6 +510,13 @@ export default function App() {
           </Box>
 
           <HStack spacing={2.5}>
+            <NotificationCenter
+              items={notifications}
+              unreadCount={unreadCount}
+              onClickItem={handleClickNotification}
+              onMarkAllRead={handleMarkAllRead}
+              onClearAll={handleClearNotifications}
+            />
             <Button
               size="sm"
               variant="outline"

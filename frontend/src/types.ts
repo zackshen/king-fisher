@@ -114,3 +114,20 @@ export interface ScanSummary {
   skipped_duplicates: number;
   error: string | null;
 }
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  level: 'info' | 'success' | 'warning' | 'error';
+  filename: string | null;
+  pdf_file_id: string | null;
+  record_id: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsResponse {
+  unread_count: number;
+  items: NotificationItem[];
+}

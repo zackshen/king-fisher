@@ -134,6 +134,36 @@ export const MonitorPage: React.FC<MonitorPageProps> = ({
     }
   };
 
+  const handleToggleEnabled = async (nextEnabled: boolean) => {
+    if (nextEnabled && !watchDir.trim()) {
+      toast({ title: '请先选择或填写监控目录路径', status: 'warning' });
+      return;
+    }
+    if (nextEnabled && !templateId) {
+      toast({ title: '请先选择默认处理模板', status: 'warning' });
+      return;
+    }
+    setEnabled(nextEnabled);
+    try {
+      const updated = await api.updateMonitorConfig({
+        enabled: nextEnabled,
+        watch_dir: watchDir.trim(),
+        template_id: templateId || null,
+        poll_interval_secs: Number(pollInterval) || 3,
+      });
+      setConfigMeta(updated);
+      onConfigChanged(updated);
+      toast({
+        title: nextEnabled ? '已开启自动目录监控' : '已关闭自动目录监控',
+        status: 'info',
+        duration: 2000,
+      });
+    } catch (err: any) {
+      setEnabled(!nextEnabled);
+      toast({ title: '切换状态失败', description: err?.message, status: 'error' });
+    }
+  };
+
   const handleSave = async () => {
     if (enabled && !watchDir.trim()) {
       toast({ title: '请填写需要监控的本地目录路径', status: 'warning' });
@@ -284,7 +314,7 @@ export const MonitorPage: React.FC<MonitorPageProps> = ({
                   colorScheme="blue"
                   size="md"
                   isChecked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
+                  onChange={(e) => handleToggleEnabled(e.target.checked)}
                 />
               </Flex>
 

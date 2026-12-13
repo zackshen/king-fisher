@@ -16,8 +16,9 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 use crate::models::{
     CreateRecordRequest, CreateTemplateRequest, DailyTrendPoint, DashboardStats, ExtractedRecord,
-    MonitorConfig, MonitorLog, PdfFile, RecordFieldValue, Template, TemplateBreakdown,
-    TemplateField, UpdateMonitorConfigRequest, UpdateRecordRequest, UpdateTemplateRequest,
+    MonitorConfig, MonitorLog, NotificationItem, NotificationsResponse, PdfFile, RecordFieldValue,
+    Template, TemplateBreakdown, TemplateField, UpdateMonitorConfigRequest, UpdateRecordRequest,
+    UpdateTemplateRequest,
 };
 use crate::sample_pdf::generate_sample_pdf;
 
@@ -109,6 +110,18 @@ pub fn init_db(conn: &Connection, storage_dir: &Path) -> Result<()> {
             pdf_file_id TEXT,
             record_id TEXT,
             template_id TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL DEFAULT '',
+            level TEXT NOT NULL DEFAULT 'info',
+            filename TEXT,
+            pdf_file_id TEXT,
+            record_id TEXT,
+            is_read INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         );
         ",
@@ -1218,5 +1231,124 @@ pub fn update_pdf_page_count(conn: &Connection, pdf_file_id: &str, page_count: i
         "UPDATE pdf_files SET page_count = ?1 WHERE id = ?2",
         params![page_count.max(1), pdf_file_id],
     )?;
+    Ok(())
+}
+
+// ---------- Notifications ----------
+pub fn create_notification(
+    conn: &Connection,
+    title: &str,
+    message: &str,
+    level: &str,
+    filename: Option<&str>,
+    pdf_file_id: Option<&str>,
+    record_id: Option<&str>,
+) -> Result<NotificationItem> {
+    let id = format!("ntf-{}", &Uuid::new_v4().to_string()[..8]);
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO notifications (id, title, message, level, filename, pdf_file_id, record_id, is_read, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
+        params![&id, title, message, level, filename, pdf_file_id, record_id, &now],
+    )?;
+    Ok(NotificationItem {
+        id,
+        title: title.to_string(),
+        message: message.to_string(),
+        level: level.to_string(),
+        filename: filename.map(|s| s.to_string()),
+        pdf_file_id: pdf_file_id.map(|s| s.to_string()),
+        record_id: record_id.map(|s| s.to_string()),
+        is_read: false,
+        created_at: now,
+    })
+}
+
+pub fn update_notification_for_completed_pdf(
+    conn: &Connection,
+    pdf_file_id: &str,
+    record_id: &str,
+    template_name: &str,
+    field_count: usize,
+) -> Result<()> {
+    let updated = conn.execute(
+        "UPDATE notifications
+         SET title = '新文件已自动提取入库',
+             message = ?1,
+             level = 'success',
+             record_id = ?2,
+             is_read = 0
+         WHERE pdf_file_id = ?3",
+        params![
+            format!("已使用模板「{}」提取 {} 个字段并入库，点击查看详情", template_name, field_count),
+            record_id,
+            pdf_file_id
+        ],
+    )?;
+    if updated == 0 {
+        let _ = create_notification(
+            conn,
+            "新文件已自动提取入库",
+            &format!("已使用模板「{}」提取 {} 个字段并入库，点击查看详情", template_name, field_count),
+            "success",
+            None,
+            Some(pdf_file_id),
+            Some(record_id),
+        );
+    }
+    Ok(())
+}
+
+pub fn list_notifications(conn: &Connection, limit: i64) -> Result<NotificationsResponse> {
+    let unread_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM notifications WHERE is_read = 0",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut stmt = conn.prepare(
+        "SELECT id, title, message, level, filename, pdf_file_id, record_id, is_read, created_at
+         FROM notifications
+         ORDER BY created_at DESC
+         LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit], |row| {
+        let is_read_int: i64 = row.get(7)?;
+        Ok(NotificationItem {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            message: row.get(2)?,
+            level: row.get(3)?,
+            filename: row.get(4)?,
+            pdf_file_id: row.get(5)?,
+            record_id: row.get(6)?,
+            is_read: is_read_int != 0,
+            created_at: row.get(8)?,
+        })
+    })?;
+    let mut items = Vec::new();
+    for r in rows {
+        items.push(r?);
+    }
+    Ok(NotificationsResponse {
+        unread_count,
+        items,
+    })
+}
+
+pub fn mark_notification_read(conn: &Connection, id: &str) -> Result<bool> {
+    let affected = conn.execute(
+        "UPDATE notifications SET is_read = 1 WHERE id = ?1",
+        params![id],
+    )?;
+    Ok(affected > 0)
+}
+
+pub fn mark_all_notifications_read(conn: &Connection) -> Result<()> {
+    conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0", [])?;
+    Ok(())
+}
+
+pub fn clear_notifications(conn: &Connection) -> Result<()> {
+    conn.execute("DELETE FROM notifications", [])?;
     Ok(())
 }

@@ -3,6 +3,7 @@ import type {
   ExtractedRecord,
   MonitorConfig,
   MonitorLog,
+  NotificationsResponse,
   PdfFile,
   RecordFieldValue,
   ScanSummary,
@@ -159,4 +160,13 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
+
+  // Notifications
+  listNotifications: () => request<NotificationsResponse>('/notifications'),
+  markNotificationRead: (id: string) =>
+    request<void>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () =>
+    request<void>('/notifications/read-all', { method: 'POST' }),
+  clearNotifications: () =>
+    request<void>('/notifications', { method: 'DELETE' }),
 };

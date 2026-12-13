@@ -340,6 +340,13 @@ pub async fn complete_monitor_task(
         &rec.id,
         payload.values.len(),
     );
+    let _ = db::update_notification_for_completed_pdf(
+        &conn,
+        &payload.pdf_file_id,
+        &rec.id,
+        &rec.template_name,
+        payload.values.len(),
+    );
     Ok((StatusCode::CREATED, Json(rec)))
 }
 
@@ -409,4 +416,38 @@ pub async fn pick_monitor_directory() -> Result<impl IntoResponse, (StatusCode, 
         Ok(None) => Ok(Json(serde_json::json!({ "cancelled": true, "path": null }))),
         Err(msg) => Err((StatusCode::INTERNAL_SERVER_ERROR, msg)),
     }
+}
+
+// ---------- Notifications ----------
+pub async fn list_notifications(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    let resp = db::list_notifications(&conn, 50).map_err(internal_err)?;
+    Ok(Json(resp))
+}
+
+pub async fn mark_notification_read(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    db::mark_notification_read(&conn, &id).map_err(internal_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn mark_all_notifications_read(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    db::mark_all_notifications_read(&conn).map_err(internal_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn clear_notifications(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let conn = state.db.lock().map_err(internal_err)?;
+    db::clear_notifications(&conn).map_err(internal_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
